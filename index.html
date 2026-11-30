@@ -1046,6 +1046,88 @@
   .toast.show { opacity: 1; transform: translateY(0); }
   .toast.success { background: #2e7d32; }
   .toast.error { background: #a93226; }
+
+  /* iOS Toggle Switch Rows */
+  .toggle-list {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 13px;
+    border-bottom: 1px solid #eef3ee;
+    cursor: pointer;
+    user-select: none;
+  }
+  .toggle-row:last-child { border-bottom: none; }
+  .toggle-text { display: flex; flex-direction: column; gap: 1px; }
+  .toggle-title { font-size: 14px; font-weight: 700; color: var(--text); }
+  .toggle-desc { font-size: 11.5px; color: var(--text-sub); }
+  .toggle-switch {
+    position: relative;
+    width: 48px;
+    height: 28px;
+    flex-shrink: 0;
+  }
+  .toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+  }
+  .toggle-slider {
+    position: absolute;
+    inset: 0;
+    background: #cfd9d0;
+    border-radius: 999px;
+    transition: background-color 0.2s;
+  }
+  .toggle-slider::before {
+    content: '';
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    left: 3px;
+    top: 3px;
+    background: #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+    transition: transform 0.2s;
+  }
+  .toggle-switch input:checked + .toggle-slider {
+    background: var(--accent);
+  }
+  .toggle-switch input:checked + .toggle-slider::before {
+    transform: translateX(20px);
+  }
+
+  /* Image Preview & LINE Share Sheet */
+  .img-preview-scroll {
+    max-height: 48dvh;
+    overflow-y: auto;
+    background: #e7ede7;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px;
+    text-align: center;
+  }
+  .img-preview-scroll img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    box-shadow: var(--shadow-sm);
+    display: block;
+    margin: 0 auto;
+    -webkit-touch-callout: default;
+  }
 </style>
 </head>
 <body>
@@ -1224,6 +1306,35 @@
   </div>
 </div>
 
+<!-- LINE Image Preview & Share Sheet -->
+<div class="sheet-backdrop" id="imgShareBackdrop" role="dialog" aria-modal="true" aria-hidden="true">
+  <div class="detail-sheet" style="max-height:92dvh;">
+    <div class="modal-header">
+      <h2 class="modal-title">LINE共有用イメージ</h2>
+      <button type="button" id="btnImgShareClose" style="padding:5px 10px;" aria-label="閉じる">✕</button>
+    </div>
+    <div class="detail-body">
+      <div id="imgShareSummary" style="font-size:12.5px;color:var(--text-sub);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;"></div>
+      <div class="img-preview-scroll">
+        <img id="imgSharePreviewEl" src="" alt="LINE共有用画像プレビュー">
+      </div>
+      <div style="font-size:12px;color:var(--text-sub);line-height:1.45;">
+        ※ 下のボタンを押すとiPhoneの共有メニューから<strong>LINE</strong>を選んで送信できます。画像を長押しして「写真に保存」することもできます。
+      </div>
+      <div class="btn-stack">
+        <button type="button" class="btn-primary btn-block" id="btnImgShareNative">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          LINE・共有メニューで送る
+        </button>
+        <button type="button" class="btn-soft btn-block" id="btnImgShareDownload">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          画像を保存（ダウンロード）
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <input type="file" id="jsonFileInput" accept=".json,application/json" hidden>
 <div class="toast-stack" id="toastStack"></div>
 
@@ -1248,6 +1359,7 @@
   const DB_VERSION = 1;
   const STORE_NAME = 'kv';
   const RECORDS_KEY = 'meal_records_v1';
+  const SHARE_META_KEY = 'share_meta_v1';
 
   /* =========================================================
      IndexedDB Storage Wrapper (With Safe In-Memory Fallback)
@@ -1329,7 +1441,18 @@
     searchQuery: '',
     listScope: 'period',        // 'period' | 'all'
     detailRecordId: null,
-    modalImageData: ''
+    modalImageData: '',
+    shareMeta: {
+      title: 'うまそうカレンダー',
+      fileName: 'view.html',
+      lastExportedAt: '',
+      imgScope: 'month',
+      hidePrice: false,
+      hideMemo: false
+    },
+    lastShareImageBlob: null,
+    lastShareImageName: 'umasou_calendar.jpg',
+    lastShareImageUrl: ''
   };
 
   /* =========================================================
@@ -1940,6 +2063,70 @@
         </div>
       </section>
 
+      <section class="data-card" style="border-color: var(--accent-border); background: linear-gradient(180deg, #ffffff 0%, #f5fbf5 100%);">
+        <h2>LINEで送る（画像を作成）</h2>
+        <p>選んだ期間のカレンダーと食事記録を<strong>編集できない1枚の画像</strong>にまとめ、そのままLINEへ添付して送れます。</p>
+
+        <div class="form-group" style="margin-bottom:10px;">
+          <label class="form-label" for="imgScopeSelect">画像にする範囲</label>
+          <select class="form-control" id="imgScopeSelect">
+            <option value="month" ${state.shareMeta.imgScope === 'month' ? 'selected' : ''}>表示中の月（${state.cursorDate.getFullYear()}年${state.cursorDate.getMonth() + 1}月）</option>
+            <option value="week" ${state.shareMeta.imgScope === 'week' ? 'selected' : ''}>表示中の週間（${escapeHtml(getWeekRangeLabel())}）</option>
+            <option value="day" ${state.shareMeta.imgScope === 'day' ? 'selected' : ''}>選択中の日（${escapeHtml(formatShortDateJP(state.selectedDate))}）</option>
+          </select>
+        </div>
+
+        <div class="toggle-list">
+          <label class="toggle-row" for="chkHidePrice">
+            <div class="toggle-text">
+              <span class="toggle-title">金額を隠す</span>
+              <span class="toggle-desc">各メニューの金額と合計金額を表示しません</span>
+            </div>
+            <span class="toggle-switch">
+              <input type="checkbox" id="chkHidePrice" ${state.shareMeta.hidePrice ? 'checked' : ''}>
+              <span class="toggle-slider"></span>
+            </span>
+          </label>
+          <label class="toggle-row" for="chkHideMemo">
+            <div class="toggle-text">
+              <span class="toggle-title">メモを隠す</span>
+              <span class="toggle-desc">メモ・感想の文章を表示しません</span>
+            </div>
+            <span class="toggle-switch">
+              <input type="checkbox" id="chkHideMemo" ${state.shareMeta.hideMemo ? 'checked' : ''}>
+              <span class="toggle-slider"></span>
+            </span>
+          </label>
+        </div>
+
+        <div id="imgTargetCountInfo" class="num" style="font-size:12.5px;color:var(--text-sub);margin-bottom:8px;text-align:right;">
+          出力対象：${getRecordsForImageScope(state.shareMeta.imgScope).records.length} 件
+        </div>
+
+        <button type="button" class="btn-primary btn-block" id="btnGenerateLineImage">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          LINE用に画像を作成して送る
+        </button>
+      </section>
+
+      <section class="data-card">
+        <h2>他者への共有（閲覧専用HTMLを生成）</h2>
+        <p>現在の記録と写真を埋め込んだ<strong>編集不可の閲覧専用HTML</strong>を作成します。生成したファイルをGitHub等へアップロードすると、見る人は閲覧のみできます。</p>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label class="form-label" for="shareTitleInput">閲覧版のタイトル</label>
+          <input type="text" class="form-control" id="shareTitleInput" value="${escapeHtml(state.shareMeta.title || 'うまそうカレンダー')}" placeholder="例：うまそうカレンダー" maxlength="60">
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label class="form-label" for="shareFileNameInput">出力ファイル名</label>
+          <input type="text" class="form-control" id="shareFileNameInput" value="${escapeHtml(state.shareMeta.fileName || 'view.html')}" placeholder="view.html" maxlength="60">
+        </div>
+        <button type="button" class="btn-primary btn-block" id="btnShareUpdate">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          共有情報を更新（閲覧版を生成）
+        </button>
+        ${state.shareMeta.lastExportedAt ? `<div class="num" style="margin-top:8px;font-size:12px;color:var(--text-sub);text-align:right;">前回生成: ${escapeHtml(state.shareMeta.lastExportedAt)}</div>` : ''}
+      </section>
+
       <section class="data-card">
         <h2>使い方ガイド（説明書）</h2>
         <p>記録のしかたやホーム画面への追加方法、安全に使うためのポイントをまとめた説明書を開きます。</p>
@@ -1979,6 +2166,44 @@
       state.weekStartsOnMonday = !state.weekStartsOnMonday;
       render();
       showToast(state.weekStartsOnMonday ? '月曜始まりに変更しました。' : '日曜始まりに変更しました。');
+    });
+    const imgScopeSelect = document.getElementById('imgScopeSelect');
+    const chkHidePrice = document.getElementById('chkHidePrice');
+    const chkHideMemo = document.getElementById('chkHideMemo');
+    const imgTargetCountInfo = document.getElementById('imgTargetCountInfo');
+
+    imgScopeSelect.addEventListener('change', async () => {
+      state.shareMeta.imgScope = imgScopeSelect.value;
+      const cnt = getRecordsForImageScope(state.shareMeta.imgScope).records.length;
+      imgTargetCountInfo.textContent = `出力対象：${cnt} 件`;
+      if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+    });
+    chkHidePrice.addEventListener('change', async () => {
+      state.shareMeta.hidePrice = chkHidePrice.checked;
+      if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+    });
+    chkHideMemo.addEventListener('change', async () => {
+      state.shareMeta.hideMemo = chkHideMemo.checked;
+      if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+    });
+    document.getElementById('btnGenerateLineImage').addEventListener('click', generateAndShareLineImage);
+
+    const shareTitleInput = document.getElementById('shareTitleInput');
+    const shareFileNameInput = document.getElementById('shareFileNameInput');
+    shareTitleInput.addEventListener('change', async () => {
+      state.shareMeta.title = shareTitleInput.value.trim() || 'うまそうカレンダー';
+      if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+    });
+    shareFileNameInput.addEventListener('change', async () => {
+      state.shareMeta.fileName = normalizeHtmlFileName(shareFileNameInput.value, 'view.html');
+      shareFileNameInput.value = state.shareMeta.fileName;
+      if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+    });
+    document.getElementById('btnShareUpdate').addEventListener('click', () => {
+      state.shareMeta.title = shareTitleInput.value.trim() || 'うまそうカレンダー';
+      state.shareMeta.fileName = normalizeHtmlFileName(shareFileNameInput.value, 'view.html');
+      shareFileNameInput.value = state.shareMeta.fileName;
+      exportShareViewerHtml();
     });
     document.getElementById('btnExportJson').addEventListener('click', exportJsonFile);
     document.getElementById('btnImportJson').addEventListener('click', () => el.jsonFileInput.click());
@@ -2312,6 +2537,703 @@
   });
   el.btnRemovePhoto.addEventListener('click', () => setModalPhoto(''));
 
+
+
+  /* =========================================================
+     LINE Share Image Generator (Offscreen Canvas -> JPEG)
+  ========================================================= */
+  function getWeekRangeLabel() {
+    const start = getWeekStart(state.cursorDate);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    return `${start.getMonth() + 1}/${start.getDate()}〜${end.getMonth() + 1}/${end.getDate()}`;
+  }
+
+  function getRecordsForImageScope(scope) {
+    const sc = scope || 'month';
+    const base = getFilteredRecords(false);
+    if (sc === 'day') {
+      const key = state.selectedDate || todayKey;
+      const recs = base
+        .filter(r => r.date === key)
+        .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+      return {
+        scope: 'day',
+        periodLabel: formatDateJP(key),
+        fileTag: key.replace(/-/g, ''),
+        records: recs
+      };
+    }
+    if (sc === 'week') {
+      const start = getWeekStart(state.cursorDate);
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+      const sKey = formatDateKey(start);
+      const eKey = formatDateKey(end);
+      const recs = base
+        .filter(r => r.date >= sKey && r.date <= eKey)
+        .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
+      return {
+        scope: 'week',
+        periodLabel: `${start.getFullYear()}年${start.getMonth() + 1}月${start.getDate()}日〜${end.getMonth() + 1}月${end.getDate()}日`,
+        fileTag: `${sKey.replace(/-/g, '')}_${eKey.replace(/-/g, '')}`,
+        records: recs
+      };
+    }
+    const y = state.cursorDate.getFullYear();
+    const m = state.cursorDate.getMonth();
+    const sKey = formatDateKey(new Date(y, m, 1));
+    const eKey = formatDateKey(new Date(y, m + 1, 0));
+    const recs = base
+      .filter(r => r.date >= sKey && r.date <= eKey)
+      .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
+    return {
+      scope: 'month',
+      periodLabel: `${y}年${m + 1}月`,
+      fileTag: `${y}${pad2(m + 1)}`,
+      records: recs
+    };
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+    const raw = String(text ?? '').trim();
+    if (!raw) return [];
+    const paragraphs = raw.split(/\r?\n/);
+    const lines = [];
+    for (const para of paragraphs) {
+      if (!para) {
+        if (lines.length < maxLines) lines.push('');
+        continue;
+      }
+      let current = '';
+      const chars = Array.from(para);
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        const test = current + ch;
+        if (ctx.measureText(test).width > maxWidth && current.length > 0) {
+          lines.push(current);
+          current = ch;
+          if (lines.length >= maxLines) break;
+        } else {
+          current = test;
+        }
+      }
+      if (lines.length >= maxLines) break;
+      if (current) lines.push(current);
+      if (lines.length >= maxLines) break;
+    }
+    if (lines.length > maxLines) lines.length = maxLines;
+    // Add ellipsis if truncated
+    const joinedLen = lines.join('').length;
+    const rawCompactLen = raw.replace(/\r?\n/g, '').length;
+    if (lines.length === maxLines && joinedLen < rawCompactLen) {
+      let last = lines[maxLines - 1];
+      while (last.length > 1 && ctx.measureText(last + '…').width > maxWidth) {
+        last = last.slice(0, -1);
+      }
+      lines[maxLines - 1] = last + '…';
+    }
+    return lines;
+  }
+
+  function loadImageElement(dataUrl) {
+    return new Promise(resolve => {
+      const safe = sanitizeImageData(dataUrl);
+      if (!safe) { resolve(null); return; }
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = safe;
+    });
+  }
+
+  function drawCoverImage(ctx, img, x, y, w, h, radius) {
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, radius);
+    ctx.clip();
+    const scale = Math.max(w / img.width, h / img.height);
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    const dx = x + (w - dw) / 2;
+    const dy = y + (h - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.restore();
+  }
+
+  async function renderShareCanvas(scopeInfo, opts) {
+    const { hidePrice, hideMemo, title } = opts;
+    const recs = scopeInfo.records;
+    const FONT = '"BIZ UDPGothic", "Hiragino Sans", -apple-system, Arial, sans-serif';
+    const NUM_FONT = 'Arial, "BIZ UDPGothic", sans-serif';
+
+    // Preload all images in parallel
+    const imgMap = new Map();
+    await Promise.all(recs.map(async r => {
+      if (r.imageData) {
+        const img = await loadImageElement(r.imageData);
+        if (img) imgMap.set(r.id, img);
+      }
+    }));
+
+    // Choose safe width so total pixels never exceed iOS Safari 16.7M px limit
+    let W = 1080;
+    if (recs.length > 45) W = 900;
+    const padX = Math.round(W * 0.037); // ~40px
+    const contentW = W - padX * 2;
+
+    // Measure card layouts first
+    const measCanvas = document.createElement('canvas');
+    const mctx = measCanvas.getContext('2d');
+
+    const cardLayouts = recs.map(r => {
+      const img = imgMap.get(r.id) || null;
+      const cardPad = 22;
+      const photoW = img ? 210 : 0;
+      const photoH = img ? 168 : 0;
+      const textXOffset = img ? (photoW + 20) : 0;
+      const textMaxW = contentW - cardPad * 2 - textXOffset;
+
+      mctx.font = `bold 28px ${FONT}`;
+      const foodLines = wrapCanvasText(mctx, r.foodName, textMaxW, 2);
+
+      let memoLines = [];
+      if (!hideMemo && r.memo) {
+        mctx.font = `22px ${FONT}`;
+        memoLines = wrapCanvasText(mctx, r.memo, textMaxW - 24, 3);
+      }
+
+      // Compute text height
+      let textH = 34; // top row (date + cat + optional price)
+      textH += 10 + foodLines.length * 36;
+      const hasShopOrStars = Boolean(r.shopName) || Boolean(formatStars(r.rating));
+      if (hasShopOrStars) textH += 8 + 28;
+      if (memoLines.length > 0) {
+        textH += 12 + (memoLines.length * 30 + 18);
+      }
+
+      const innerH = Math.max(photoH, textH);
+      const cardH = cardPad * 2 + innerH;
+      return { rec: r, img, cardPad, photoW, photoH, textXOffset, textMaxW, foodLines, memoLines, cardH };
+    });
+
+    // Optional mini calendar height for month view
+    let calSectionH = 0;
+    let calGridRows = 0;
+    if (scopeInfo.scope === 'month') {
+      const y = state.cursorDate.getFullYear();
+      const m = state.cursorDate.getMonth();
+      const first = new Date(y, m, 1);
+      const last = new Date(y, m + 1, 0);
+      const gridStart = getWeekStart(first);
+      const totalDays = Math.ceil(((last - gridStart) / 86400000 + 1) / 7) * 7;
+      calGridRows = Math.max(5, totalDays / 7);
+      calSectionH = 44 + calGridRows * 64 + 18; // weekday bar + rows + bottom gap
+    }
+
+    const headerH = 166;
+    const summaryH = 84;
+    const cardsTotalH = cardLayouts.length > 0
+      ? cardLayouts.reduce((s, c) => s + c.cardH + 16, 0)
+      : 140;
+    const footerH = 66;
+    const totalH = Math.min(15200, headerH + 22 + summaryH + 20 + calSectionH + cardsTotalH + footerH);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = totalH;
+    const ctx = canvas.getContext('2d');
+
+    // Background
+    ctx.fillStyle = '#f3f7f3';
+    ctx.fillRect(0, 0, W, totalH);
+
+    // Header Banner
+    const hGrad = ctx.createLinearGradient(0, 0, W, headerH);
+    hGrad.addColorStop(0, '#62c362');
+    hGrad.addColorStop(1, '#3f963f');
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, W, headerH);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 38px ${FONT}`;
+    ctx.textBaseline = 'top';
+    ctx.fillText(title || 'うまそうカレンダー', padX, 34);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    ctx.font = `bold 27px ${NUM_FONT}`;
+    ctx.fillText(scopeInfo.periodLabel, padX, 92);
+
+    // Subtle right badge in header
+    const badgeLabel = '記録シェア';
+    ctx.font = `bold 21px ${FONT}`;
+    const bW = ctx.measureText(badgeLabel).width + 32;
+    roundRectPath(ctx, W - padX - bW, 38, bW, 40, 20);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(badgeLabel, W - padX - bW + 16, 47);
+
+    let curY = headerH + 22;
+
+    // Summary Strip
+    roundRectPath(ctx, padX, curY, contentW, summaryH, 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#d5e3d5';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const totalPrice = recs.reduce((s, r) => s + (Number(r.price) || 0), 0);
+    const pricedCount = recs.filter(r => r.price !== null && r.price !== '' && !Number.isNaN(Number(r.price))).length;
+    const avgPrice = pricedCount > 0 ? Math.round(totalPrice / pricedCount) : 0;
+
+    ctx.fillStyle = '#1c271f';
+    ctx.font = `bold 25px ${NUM_FONT}`;
+    if (!hidePrice) {
+      const colW = contentW / 3;
+      const items = [
+        { k: '記録件数', v: `${recs.length.toLocaleString('ja-JP')} 件` },
+        { k: '合計金額', v: `¥${Math.round(totalPrice).toLocaleString('ja-JP')}` },
+        { k: '平均単価', v: `¥${avgPrice.toLocaleString('ja-JP')}` }
+      ];
+      items.forEach((it, idx) => {
+        const cx = padX + colW * idx + 24;
+        if (idx > 0) {
+          ctx.strokeStyle = '#e5eee5';
+          ctx.beginPath();
+          ctx.moveTo(padX + colW * idx, curY + 16);
+          ctx.lineTo(padX + colW * idx, curY + summaryH - 16);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#56675a';
+        ctx.font = `bold 18px ${FONT}`;
+        ctx.fillText(it.k, cx, curY + 14);
+        ctx.fillStyle = '#1c271f';
+        ctx.font = `bold 26px ${NUM_FONT}`;
+        ctx.fillText(it.v, cx, curY + 42);
+      });
+    } else {
+      // Price hidden: show record count + category breakdown counts
+      const catCounts = Object.keys(CATEGORIES)
+        .map(k => ({ label: CATEGORIES[k].label, cnt: recs.filter(r => r.category === k).length }))
+        .filter(x => x.cnt > 0)
+        .map(x => `${x.label} ${x.cnt}件`)
+        .join('  /  ');
+      ctx.fillStyle = '#1c271f';
+      ctx.font = `bold 25px ${NUM_FONT}`;
+      ctx.fillText(`記録件数：${recs.length.toLocaleString('ja-JP')} 件`, padX + 24, curY + 15);
+      ctx.fillStyle = '#56675a';
+      ctx.font = `20px ${FONT}`;
+      ctx.fillText(catCounts || '記録なし', padX + 24, curY + 48);
+    }
+
+    curY += summaryH + 20;
+
+    // Mini Monthly Calendar Grid (when scope is month)
+    if (scopeInfo.scope === 'month') {
+      const y = state.cursorDate.getFullYear();
+      const m = state.cursorDate.getMonth();
+      const first = new Date(y, m, 1);
+      const gridStart = getWeekStart(first);
+      const calH = 44 + calGridRows * 64;
+
+      roundRectPath(ctx, padX, curY, contentW, calH, 16);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#d5e3d5';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const wds = state.weekStartsOnMonday
+        ? ['月', '火', '水', '木', '金', '土', '日']
+        : ['日', '月', '火', '水', '木', '金', '土'];
+      const cellW = contentW / 7;
+
+      // Weekday header bar
+      ctx.fillStyle = '#f4f9f4';
+      ctx.fillRect(padX + 2, curY + 2, contentW - 4, 42);
+      wds.forEach((w, idx) => {
+        ctx.fillStyle = w === '日' ? '#c0392b' : (w === '土' ? '#2471a3' : '#4e6152');
+        ctx.font = `bold 20px ${FONT}`;
+        const tw = ctx.measureText(w).width;
+        ctx.fillText(w, padX + cellW * idx + (cellW - tw) / 2, curY + 12);
+      });
+
+      const byDate = new Map();
+      for (const r of recs) {
+        if (!byDate.has(r.date)) byDate.set(r.date, []);
+        byDate.get(r.date).push(r);
+      }
+
+      const gridTop = curY + 44;
+      for (let rIdx = 0; rIdx < calGridRows; rIdx++) {
+        for (let cIdx = 0; cIdx < 7; cIdx++) {
+          const i = rIdx * 7 + cIdx;
+          const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+          const key = formatDateKey(d);
+          const cx = padX + cellW * cIdx;
+          const cy = gridTop + rIdx * 64;
+
+          ctx.strokeStyle = '#edf3ed';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx, cy, cellW, 64);
+
+          const isOther = d.getMonth() !== m;
+          const dow = d.getDay();
+          ctx.fillStyle = isOther
+            ? '#b5c2b7'
+            : (dow === 0 ? '#c0392b' : (dow === 6 ? '#2471a3' : '#1c271f'));
+          ctx.font = `bold 20px ${NUM_FONT}`;
+          const dStr = String(d.getDate());
+          const dW = ctx.measureText(dStr).width;
+          ctx.fillText(dStr, cx + (cellW - dW) / 2, cy + 8);
+
+          const items = byDate.get(key) || [];
+          if (items.length > 0) {
+            const shown = items.slice(0, 5);
+            const dotR = 5;
+            const gap = 14;
+            const totalDotsW = (shown.length - 1) * gap;
+            const startDotX = cx + cellW / 2 - totalDotsW / 2;
+            shown.forEach((it, di) => {
+              const col = (CATEGORIES[it.category] || CATEGORIES.other).color;
+              ctx.beginPath();
+              ctx.arc(startDotX + di * gap, cy + 44, dotR, 0, Math.PI * 2);
+              ctx.fillStyle = col;
+              ctx.fill();
+            });
+          }
+        }
+      }
+
+      curY += calH + 18;
+    }
+
+    // Meal Cards
+    if (cardLayouts.length === 0) {
+      roundRectPath(ctx, padX, curY, contentW, 110, 16);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.fillStyle = '#7f9083';
+      ctx.font = `24px ${FONT}`;
+      ctx.fillText('この期間の記録はありません。', padX + 30, curY + 42);
+      curY += 126;
+    } else {
+      const CAT_PALETTE = {
+        lunch:     { bg: '#e8f5e9', bd: '#81c784', tx: '#1b5e20' },
+        snack:     { bg: '#fff3e0', bd: '#ffb74d', tx: '#e65100' },
+        breakfast: { bg: '#e3f2fd', bd: '#64b5f6', tx: '#0d47a1' },
+        dinner:    { bg: '#f3e5f5', bd: '#ba68c8', tx: '#4a148c' },
+        other:     { bg: '#eceff1', bd: '#90a4ae', tx: '#37474f' }
+      };
+
+      for (const item of cardLayouts) {
+        if (curY + item.cardH > totalH - footerH) break;
+        const { rec, img, cardPad, photoW, photoH, textXOffset, textMaxW, foodLines, memoLines, cardH } = item;
+
+        // Card container
+        roundRectPath(ctx, padX, curY, contentW, cardH, 16);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#d8e4d8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Photo if available
+        if (img) {
+          drawCoverImage(ctx, img, padX + cardPad, curY + cardPad, photoW, photoH, 12);
+        }
+
+        const tx = padX + cardPad + textXOffset;
+        let ty = curY + cardPad;
+
+        // Top row: Date + Category Tag + Price (if !hidePrice)
+        const catMeta = CATEGORIES[rec.category] || CATEGORIES.other;
+        const pal = CAT_PALETTE[rec.category] || CAT_PALETTE.other;
+
+        ctx.fillStyle = '#56675a';
+        ctx.font = `bold 21px ${NUM_FONT}`;
+        const dateStr = formatShortDateJP(rec.date);
+        ctx.fillText(dateStr, tx, ty + 4);
+        const dateW = ctx.measureText(dateStr).width;
+
+        const tagX = tx + dateW + 12;
+        ctx.font = `bold 19px ${FONT}`;
+        const tagW = ctx.measureText(catMeta.label).width + 22;
+        roundRectPath(ctx, tagX, ty, tagW, 30, 15);
+        ctx.fillStyle = pal.bg;
+        ctx.fill();
+        ctx.strokeStyle = pal.bd;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = pal.tx;
+        ctx.fillText(catMeta.label, tagX + 11, ty + 5);
+
+        if (!hidePrice) {
+          const pStr = formatYen(rec.price);
+          if (pStr) {
+            ctx.fillStyle = '#1c271f';
+            ctx.font = `bold 24px ${NUM_FONT}`;
+            const pW = ctx.measureText(pStr).width;
+            ctx.fillText(pStr, tx + textMaxW - pW, ty + 2);
+          }
+        }
+
+        ty += 42;
+
+        // Food Name
+        ctx.fillStyle = '#1c271f';
+        ctx.font = `bold 28px ${FONT}`;
+        for (const line of foodLines) {
+          ctx.fillText(line, tx, ty);
+          ty += 36;
+        }
+
+        // Shop & Stars
+        const starsStr = formatStars(rec.rating);
+        if (rec.shopName || starsStr) {
+          ty += 4;
+          let shopDrawnW = 0;
+          if (rec.shopName) {
+            ctx.fillStyle = '#4e6152';
+            ctx.font = `22px ${FONT}`;
+            const shopLines = wrapCanvasText(ctx, rec.shopName, starsStr ? textMaxW - 140 : textMaxW, 1);
+            if (shopLines[0]) {
+              ctx.fillText(shopLines[0], tx, ty);
+              shopDrawnW = ctx.measureText(shopLines[0]).width + 14;
+            }
+          }
+          if (starsStr) {
+            ctx.fillStyle = '#f39c12';
+            ctx.font = `22px ${FONT}`;
+            ctx.fillText(starsStr, tx + shopDrawnW, ty);
+          }
+          ty += 30;
+        }
+
+        // Memo box (only when !hideMemo && memoLines.length > 0)
+        if (!hideMemo && memoLines.length > 0) {
+          ty += 8;
+          const mBoxH = memoLines.length * 30 + 16;
+          roundRectPath(ctx, tx, ty, textMaxW, mBoxH, 10);
+          ctx.fillStyle = '#f6faf6';
+          ctx.fill();
+          ctx.strokeStyle = '#e0ebe0';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = '#2d3b30';
+          ctx.font = `22px ${FONT}`;
+          let my = ty + 8;
+          for (const ml of memoLines) {
+            ctx.fillText(ml, tx + 12, my);
+            my += 30;
+          }
+        }
+
+        curY += cardH + 16;
+      }
+    }
+
+    // Footer
+    ctx.fillStyle = '#6b7d6f';
+    ctx.font = `20px ${NUM_FONT}`;
+    const footerText = `${title || 'うまそうカレンダー'}  |  ${formatExportedAtLabel()} 作成`;
+    const fw = ctx.measureText(footerText).width;
+    ctx.fillText(footerText, (W - fw) / 2, totalH - 44);
+
+    return new Promise(resolve => {
+      canvas.toBlob(blob => resolve(blob), 'image/jpeg', 0.90);
+    });
+  }
+
+  function closeImgShareSheet() {
+    const bd = document.getElementById('imgShareBackdrop');
+    bd.classList.remove('open');
+    bd.setAttribute('aria-hidden', 'true');
+  }
+
+  async function triggerNativeImageShare() {
+    const blob = state.lastShareImageBlob;
+    const fileName = state.lastShareImageName || 'umasou_calendar.jpg';
+    if (!blob) return;
+
+    if (navigator.canShare && typeof File !== 'undefined') {
+      try {
+        const file = new File([blob], fileName, { type: 'image/jpeg' });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: state.shareMeta.title || 'うまそうカレンダー'
+          });
+          showToast('共有メニューを開きました。', 'success');
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    showToast('下の画像を長押しして「写真に保存」するか、ダウンロードしてください。');
+  }
+
+  function downloadLastShareImage() {
+    const url = state.lastShareImageUrl;
+    const fileName = state.lastShareImageName || 'umasou_calendar.jpg';
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast(`${fileName} を保存しました。`, 'success');
+  }
+
+  async function generateAndShareLineImage() {
+    const scopeInfo = getRecordsForImageScope(state.shareMeta.imgScope);
+    if (scopeInfo.records.length === 0 && !confirm('選んだ期間に記録が0件です。空のカレンダー画像を作成しますか？')) {
+      return;
+    }
+
+    const opts = {
+      hidePrice: Boolean(state.shareMeta.hidePrice),
+      hideMemo: Boolean(state.shareMeta.hideMemo),
+      title: state.shareMeta.title || 'うまそうカレンダー'
+    };
+
+    const blob = await renderShareCanvas(scopeInfo, opts);
+    if (!blob) {
+      showToast('画像の作成に失敗しました。', 'error');
+      return;
+    }
+
+    if (state.lastShareImageUrl) {
+      URL.revokeObjectURL(state.lastShareImageUrl);
+    }
+    const objUrl = URL.createObjectURL(blob);
+    const fileName = `umasou_${scopeInfo.fileTag}.jpg`;
+
+    state.lastShareImageBlob = blob;
+    state.lastShareImageName = fileName;
+    state.lastShareImageUrl = objUrl;
+
+    // Populate Preview Sheet
+    const flags = [];
+    if (opts.hidePrice) flags.push('金額非表示');
+    if (opts.hideMemo) flags.push('メモ非表示');
+    const flagStr = flags.length ? `（${flags.join('・')}）` : '（全項目表示）';
+
+    document.getElementById('imgShareSummary').innerHTML = `
+      <span>対象：<strong>${escapeHtml(scopeInfo.periodLabel)}</strong>（${scopeInfo.records.length}件）</span>
+      <span style="color:var(--accent-dark);font-weight:700;">${escapeHtml(flagStr)}</span>
+    `;
+    document.getElementById('imgSharePreviewEl').src = objUrl;
+
+    const bd = document.getElementById('imgShareBackdrop');
+    bd.classList.add('open');
+    bd.setAttribute('aria-hidden', 'false');
+
+    // Immediately invoke iOS Share Sheet (LINE) while user activation is active
+    await triggerNativeImageShare();
+  }
+
+  document.getElementById('btnImgShareClose').addEventListener('click', closeImgShareSheet);
+  document.getElementById('imgShareBackdrop').addEventListener('click', e => {
+    if (e.target === document.getElementById('imgShareBackdrop')) closeImgShareSheet();
+  });
+  document.getElementById('btnImgShareNative').addEventListener('click', triggerNativeImageShare);
+  document.getElementById('btnImgShareDownload').addEventListener('click', downloadLastShareImage);
+
+  /* =========================================================
+     Read-Only Share Viewer HTML Generator
+  ========================================================= */
+  const SHARE_VIEWER_TEMPLATE = "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\">\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\">\n<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\">\n<meta name=\"theme-color\" content=\"#5cb85c\">\n<title>__VIEWER_TITLE__（閲覧専用）</title>\n<style>\n  :root {\n    --bg: #f3f7f3;\n    --surface: #ffffff;\n    --surface-sub: #f7faf7;\n    --border: #dde6dd;\n    --border-strong: #c1d1c2;\n    --text: #1c271f;\n    --text-sub: #56675a;\n    --text-muted: #7f9083;\n    --accent: #5cb85c;\n    --accent-dark: #439b43;\n    --accent-soft: #eaf6ea;\n    --accent-border: #b6dfb6;\n    --readonly-bg: #eef5fc;\n    --readonly-bd: #bcd6f2;\n    --readonly-tx: #1b4d7e;\n    --shadow-sm: 0 1px 4px rgba(18, 40, 22, 0.06);\n    --shadow-md: 0 6px 20px rgba(18, 40, 22, 0.12);\n    --shadow-lg: 0 12px 36px rgba(15, 35, 20, 0.22);\n    --radius: 12px;\n    --radius-sm: 8px;\n\n    --cat-lunch-bg: #e8f5e9; --cat-lunch-bd: #81c784; --cat-lunch-tx: #1b5e20;\n    --cat-snack-bg: #fff3e0; --cat-snack-bd: #ffb74d; --cat-snack-tx: #e65100;\n    --cat-breakfast-bg: #e3f2fd; --cat-breakfast-bd: #64b5f6; --cat-breakfast-tx: #0d47a1;\n    --cat-dinner-bg: #f3e5f5; --cat-dinner-bd: #ba68c8; --cat-dinner-tx: #4a148c;\n    --cat-other-bg: #eceff1; --cat-other-bd: #90a4ae; --cat-other-tx: #37474f;\n\n    --safe-top: env(safe-area-inset-top, 0px);\n    --safe-bottom: env(safe-area-inset-bottom, 0px);\n  }\n\n  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }\n\n  html, body {\n    margin: 0;\n    padding: 0;\n    background: var(--bg);\n    color: var(--text);\n    font-family: \"BIZ UDPGothic\", \"BIZ UDPゴシック\", -apple-system, BlinkMacSystemFont, \"Hiragino Sans\", Arial, \"Meiryo\", sans-serif;\n    font-size: 14px;\n    line-height: 1.5;\n    -webkit-font-smoothing: antialiased;\n  }\n\n  .num {\n    font-variant-numeric: tabular-nums;\n    font-family: Arial, -apple-system, \"BIZ UDPGothic\", sans-serif;\n  }\n\n  button, input {\n    font-family: inherit;\n    font-size: inherit;\n    color: inherit;\n  }\n\n  button {\n    cursor: pointer;\n    border: 1px solid var(--border-strong);\n    background: var(--surface);\n    border-radius: var(--radius-sm);\n    padding: 6px 12px;\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n    gap: 5px;\n    touch-action: manipulation;\n    transition: background-color 0.14s, border-color 0.14s, transform 0.08s;\n    white-space: nowrap;\n  }\n  button:hover { background: var(--surface-sub); }\n  button:active { transform: scale(0.98); }\n\n  svg.ico {\n    width: 16px;\n    height: 16px;\n    flex-shrink: 0;\n    fill: none;\n    stroke: currentColor;\n    stroke-width: 2;\n    stroke-linecap: round;\n    stroke-linejoin: round;\n  }\n\n  /* Header */\n  .app-header {\n    position: sticky;\n    top: 0;\n    z-index: 40;\n    background: rgba(255, 255, 255, 0.96);\n    backdrop-filter: blur(10px);\n    -webkit-backdrop-filter: blur(10px);\n    border-bottom: 1px solid var(--border);\n    box-shadow: var(--shadow-sm);\n    padding-top: var(--safe-top);\n  }\n  .header-inner {\n    max-width: 1600px;\n    margin: 0 auto;\n    padding: 10px 16px;\n    display: flex;\n    flex-direction: column;\n    gap: 8px;\n  }\n  .header-row {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    gap: 10px;\n    flex-wrap: wrap;\n  }\n  .brand {\n    display: flex;\n    align-items: center;\n    gap: 9px;\n    min-width: 0;\n    flex-wrap: wrap;\n  }\n  .brand-logo {\n    width: 32px;\n    height: 32px;\n    border-radius: 9px;\n    background: linear-gradient(135deg, #68c968, #439b43);\n    color: #fff;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    flex-shrink: 0;\n  }\n  .brand-title {\n    font-size: 16.5px;\n    font-weight: 700;\n  }\n  .readonly-badge {\n    display: inline-flex;\n    align-items: center;\n    gap: 4px;\n    padding: 2px 9px;\n    border-radius: 999px;\n    background: var(--readonly-bg);\n    border: 1px solid var(--readonly-bd);\n    color: var(--readonly-tx);\n    font-size: 11.5px;\n    font-weight: 700;\n  }\n  .updated-label {\n    font-size: 12px;\n    color: var(--text-sub);\n  }\n\n  .toolbar-group {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n    flex-wrap: wrap;\n  }\n  .segmented {\n    display: inline-flex;\n    background: var(--bg);\n    border: 1px solid var(--border);\n    border-radius: var(--radius-sm);\n    padding: 2px;\n  }\n  .segmented button {\n    border: none;\n    background: transparent;\n    padding: 5px 12px;\n    font-size: 13px;\n    color: var(--text-sub);\n    border-radius: 6px;\n  }\n  .segmented button.active {\n    background: var(--surface);\n    color: var(--accent-dark);\n    font-weight: 700;\n    box-shadow: var(--shadow-sm);\n  }\n\n  .period-nav {\n    display: flex;\n    align-items: center;\n    gap: 6px;\n  }\n  .period-label {\n    font-size: 16.5px;\n    font-weight: 700;\n    min-width: 130px;\n    text-align: center;\n  }\n  .btn-round {\n    width: 32px;\n    height: 32px;\n    padding: 0;\n    border-radius: 50%;\n  }\n\n  .filter-bar {\n    display: flex;\n    align-items: center;\n    gap: 8px;\n    flex-wrap: wrap;\n  }\n  .cat-scroll {\n    display: flex;\n    gap: 5px;\n    overflow-x: auto;\n    scrollbar-width: none;\n    max-width: 100%;\n  }\n  .cat-scroll::-webkit-scrollbar { display: none; }\n  .cat-pill {\n    flex-shrink: 0;\n    font-size: 12.5px;\n    padding: 4px 11px;\n    border-radius: 999px;\n    border: 1px solid var(--border);\n    background: var(--surface);\n    color: var(--text-sub);\n  }\n  .cat-pill.active {\n    background: var(--accent);\n    border-color: var(--accent-dark);\n    color: #fff;\n    font-weight: 700;\n  }\n\n  .search-wrap {\n    position: relative;\n    display: flex;\n    align-items: center;\n  }\n  .search-wrap svg.ico {\n    position: absolute;\n    left: 9px;\n    color: var(--text-muted);\n    pointer-events: none;\n  }\n  .search-input {\n    border: 1px solid var(--border-strong);\n    border-radius: var(--radius-sm);\n    padding: 5px 28px 5px 30px;\n    width: 210px;\n    background: var(--surface);\n    font-size: 13.5px;\n  }\n  .search-input:focus {\n    outline: none;\n    border-color: var(--accent);\n    box-shadow: 0 0 0 3px rgba(92, 184, 92, 0.18);\n  }\n  .search-clear {\n    position: absolute;\n    right: 4px;\n    border: none;\n    background: transparent;\n    padding: 2px 6px;\n    color: var(--text-muted);\n    display: none;\n  }\n  .search-clear.show { display: inline-flex; }\n\n  .summary-pill {\n    margin-left: auto;\n    font-size: 12.5px;\n    color: var(--text-sub);\n    background: var(--surface-sub);\n    border: 1px solid var(--border);\n    padding: 4px 11px;\n    border-radius: 999px;\n    white-space: nowrap;\n  }\n  .summary-pill strong { color: var(--text); }\n\n  /* Main */\n  .main-container {\n    max-width: 1600px;\n    margin: 0 auto;\n    padding: 14px 16px calc(32px + var(--safe-bottom));\n  }\n\n  /* Category classes */\n  .cat-tag {\n    display: inline-block;\n    font-size: 11px;\n    font-weight: 700;\n    padding: 2px 8px;\n    border-radius: 999px;\n    border: 1px solid transparent;\n  }\n  .cat-lunch { background: var(--cat-lunch-bg); border-color: var(--cat-lunch-bd); color: var(--cat-lunch-tx); }\n  .cat-snack { background: var(--cat-snack-bg); border-color: var(--cat-snack-bd); color: var(--cat-snack-tx); }\n  .cat-breakfast { background: var(--cat-breakfast-bg); border-color: var(--cat-breakfast-bd); color: var(--cat-breakfast-tx); }\n  .cat-dinner { background: var(--cat-dinner-bg); border-color: var(--cat-dinner-bd); color: var(--cat-dinner-tx); }\n  .cat-other { background: var(--cat-other-bg); border-color: var(--cat-other-bd); color: var(--cat-other-tx); }\n  .stars { color: #f39c12; letter-spacing: 0.03em; }\n\n  /* Month Calendar (Desktop & Mobile unified responsive) */\n  .calendar-card {\n    background: var(--surface);\n    border: 1px solid var(--border);\n    border-radius: var(--radius);\n    overflow: hidden;\n    box-shadow: var(--shadow-sm);\n    margin-bottom: 14px;\n  }\n  .month-weekdays {\n    display: grid;\n    grid-template-columns: repeat(7, minmax(0, 1fr));\n    background: var(--surface-sub);\n    border-bottom: 1px solid var(--border);\n  }\n  .weekday-head {\n    padding: 7px 4px;\n    text-align: center;\n    font-size: 12px;\n    font-weight: 700;\n    color: var(--text-sub);\n    border-right: 1px solid var(--border);\n  }\n  .weekday-head:last-child { border-right: none; }\n  .weekday-head.sun { color: #c0392b; }\n  .weekday-head.sat { color: #2471a3; }\n\n  .month-grid {\n    display: grid;\n    grid-template-columns: repeat(7, minmax(0, 1fr));\n  }\n  .day-cell {\n    min-height: 112px;\n    border-right: 1px solid var(--border);\n    border-bottom: 1px solid var(--border);\n    padding: 6px;\n    display: flex;\n    flex-direction: column;\n    gap: 4px;\n    background: var(--surface);\n    position: relative;\n  }\n  .day-cell:nth-child(7n) { border-right: none; }\n  .day-cell.other-month { background: #f8faf8; color: var(--text-muted); }\n  .day-cell.today { background: #f2fbf2; }\n  .day-cell-head {\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n    gap: 4px;\n  }\n  .day-num {\n    font-size: 13px;\n    font-weight: 700;\n    width: 24px;\n    height: 24px;\n    border-radius: 50%;\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n  }\n  .day-num.sun { color: #c0392b; }\n  .day-num.sat { color: #2471a3; }\n  .day-cell.other-month .day-num { opacity: 0.45; }\n  .day-cell.today .day-num { background: var(--accent); color: #fff; }\n  .day-total { font-size: 11px; color: var(--text-muted); }\n\n  .meal-chip {\n    display: flex;\n    align-items: center;\n    gap: 5px;\n    padding: 4px 6px;\n    border-radius: 5px;\n    border: 1px solid transparent;\n    font-size: 12px;\n    line-height: 1.3;\n    cursor: pointer;\n    min-width: 0;\n    transition: transform 0.1s, box-shadow 0.1s;\n  }\n  .meal-chip:hover { transform: translateY(-1px); box-shadow: 0 2px 7px rgba(0,0,0,0.10); }\n  .chip-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }\n  .chip-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }\n  .chip-price { font-size: 11px; opacity: 0.85; flex-shrink: 0; }\n  .chip-cam { width: 12px; height: 12px; flex-shrink: 0; opacity: 0.7; }\n\n  .mobile-dots { display: none; }\n  .mobile-day-panel { display: none; }\n\n  /* Meal Card (Mobile + Week) */\n  .meal-list { display: flex; flex-direction: column; gap: 10px; }\n  .meal-card {\n    background: var(--surface);\n    border: 1px solid var(--border);\n    border-radius: var(--radius);\n    padding: 10px;\n    display: flex;\n    align-items: center;\n    gap: 12px;\n    box-shadow: var(--shadow-sm);\n    cursor: pointer;\n    transition: transform 0.1s, border-color 0.12s;\n  }\n  .meal-card:hover { border-color: var(--accent); }\n  .meal-card:active { transform: scale(0.985); }\n  .meal-thumb {\n    width: 78px;\n    height: 78px;\n    border-radius: 9px;\n    object-fit: cover;\n    flex-shrink: 0;\n    background: #eef3ee;\n    border: 1px solid var(--border);\n  }\n  .meal-thumb-empty {\n    width: 78px;\n    height: 78px;\n    border-radius: 9px;\n    flex-shrink: 0;\n    background: var(--surface-sub);\n    border: 1px dashed var(--border-strong);\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n    justify-content: center;\n    color: var(--text-muted);\n    font-size: 10px;\n    gap: 2px;\n  }\n  .meal-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }\n  .meal-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }\n  .meal-name { font-size: 15px; font-weight: 700; line-height: 1.3; word-break: break-word; }\n  .meal-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--text-sub); }\n  .meal-shop { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  .meal-memo-preview { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\n  /* Week View (Desktop 7-col) */\n  .week-grid {\n    display: grid;\n    grid-template-columns: repeat(7, minmax(0, 1fr));\n    gap: 10px;\n    align-items: start;\n  }\n  .week-col {\n    background: var(--surface);\n    border: 1px solid var(--border);\n    border-radius: var(--radius);\n    overflow: hidden;\n    box-shadow: var(--shadow-sm);\n    min-height: 360px;\n    display: flex;\n    flex-direction: column;\n  }\n  .week-col.today { border-color: var(--accent); }\n  .week-col-head {\n    padding: 9px 10px;\n    background: var(--surface-sub);\n    border-bottom: 1px solid var(--border);\n    display: flex;\n    align-items: center;\n    justify-content: space-between;\n  }\n  .week-col.today .week-col-head { background: var(--accent-soft); }\n  .week-col-body { padding: 8px; display: flex; flex-direction: column; gap: 8px; flex: 1; }\n  .week-card {\n    border: 1px solid var(--border);\n    border-radius: 8px;\n    overflow: hidden;\n    background: var(--surface);\n    cursor: pointer;\n    transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;\n  }\n  .week-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--accent); }\n  .week-thumb { width: 100%; height: 100px; object-fit: cover; display: block; background: #eef3ee; }\n  .week-card-inner { padding: 8px; display: flex; flex-direction: column; gap: 3px; }\n  .week-card-food { font-weight: 700; font-size: 13px; line-height: 1.35; }\n  .week-card-shop { font-size: 11.5px; color: var(--text-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  .week-card-memo { font-size: 11px; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }\n\n  /* List & Summary */\n  .list-summary-grid {\n    display: grid;\n    grid-template-columns: repeat(3, minmax(140px, 210px)) 1fr;\n    gap: 10px;\n    margin-bottom: 12px;\n  }\n  .kpi-card {\n    background: var(--surface);\n    border: 1px solid var(--border);\n    border-radius: var(--radius);\n    padding: 11px 14px;\n    box-shadow: var(--shadow-sm);\n  }\n  .kpi-label { font-size: 11.5px; color: var(--text-sub); margin-bottom: 3px; }\n  .kpi-val { font-size: 20px; font-weight: 700; text-align: right; }\n  .chart-card {\n    background: var(--surface);\n    border: 1px solid var(--border);\n    border-radius: var(--radius);\n    padding: 11px 14px;\n    box-shadow: var(--shadow-sm);\n    display: flex;\n    flex-direction: column;\n    justify-content: center;\n    gap: 7px;\n  }\n  .chart-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--text-sub); }\n  .legend-item { display: inline-flex; align-items: center; gap: 5px; }\n  .legend-swatch { width: 10px; height: 10px; border-radius: 3px; }\n\n  .table-wrap {\n    background: var(--surface);\n    border: 1px solid var(--border);\n    border-radius: var(--radius);\n    overflow-x: auto;\n    box-shadow: var(--shadow-sm);\n  }\n  table.meal-table { width: 100%; border-collapse: collapse; min-width: 720px; }\n  .meal-table th, .meal-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }\n  .meal-table th { background: var(--surface-sub); font-size: 12.5px; color: var(--text-sub); font-weight: 700; white-space: nowrap; }\n  .meal-table tbody tr { cursor: pointer; }\n  .meal-table tbody tr:hover { background: #f3faf3; }\n  .meal-table td.right, .meal-table th.right { text-align: right; }\n  .list-thumb { width: 48px; height: 36px; border-radius: 5px; object-fit: cover; display: block; border: 1px solid var(--border); }\n  .list-thumb-empty { width: 48px; height: 36px; border-radius: 5px; background: var(--surface-sub); border: 1px dashed var(--border-strong); display: flex; align-items: center; justify-content: center; color: var(--text-muted); }\n\n  .mobile-list-cards { display: none; }\n  .empty-box {\n    background: var(--surface);\n    border: 1px dashed var(--border-strong);\n    border-radius: var(--radius);\n    padding: 28px 16px;\n    text-align: center;\n    color: var(--text-muted);\n  }\n\n  /* Detail Modal / Sheet */\n  .detail-backdrop {\n    position: fixed;\n    inset: 0;\n    z-index: 100;\n    background: rgba(15, 28, 18, 0.54);\n    display: none;\n    align-items: center;\n    justify-content: center;\n    padding: 16px;\n  }\n  .detail-backdrop.open { display: flex; }\n  .detail-dialog {\n    width: 100%;\n    max-width: 520px;\n    max-height: 90dvh;\n    background: var(--surface);\n    border-radius: 16px;\n    overflow: hidden;\n    display: flex;\n    flex-direction: column;\n    box-shadow: var(--shadow-lg);\n  }\n  .detail-img-wrap {\n    width: 100%;\n    height: 250px;\n    background: #eef3ee;\n    position: relative;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    flex-shrink: 0;\n  }\n  .detail-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }\n  .detail-close {\n    position: absolute;\n    top: 12px;\n    right: 12px;\n    width: 36px;\n    height: 36px;\n    padding: 0;\n    border-radius: 50%;\n    border: none;\n    background: rgba(20, 32, 22, 0.65);\n    color: #fff;\n    font-size: 16px;\n  }\n  .detail-cat-float { position: absolute; top: 12px; left: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.16); }\n  .detail-price-float {\n    position: absolute;\n    bottom: 12px;\n    right: 12px;\n    background: rgba(20, 32, 22, 0.8);\n    color: #fff;\n    padding: 4px 12px;\n    border-radius: 999px;\n    font-size: 14.5px;\n    font-weight: 700;\n  }\n  .detail-body {\n    padding: 16px 18px 18px;\n    overflow-y: auto;\n    display: flex;\n    flex-direction: column;\n    gap: 10px;\n  }\n  .detail-meta-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--text-sub); }\n  .detail-food { font-size: 19px; font-weight: 700; line-height: 1.3; word-break: break-word; }\n  .detail-shop { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-sub); }\n  .detail-memo {\n    background: var(--surface-sub);\n    border: 1px solid var(--border);\n    border-radius: 8px;\n    padding: 10px 12px;\n    font-size: 14px;\n    white-space: pre-wrap;\n    word-break: break-word;\n  }\n  .detail-links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }\n  .detail-link-btn {\n    flex: 1 1 auto;\n    min-width: 120px;\n    display: inline-flex;\n    align-items: center;\n    justify-content: center;\n    gap: 6px;\n    padding: 9px 12px;\n    border-radius: 9px;\n    font-size: 13px;\n    font-weight: 700;\n    text-decoration: none;\n    border: 1px solid var(--accent-border);\n    background: var(--accent-soft);\n    color: #215b23;\n  }\n  .detail-link-btn.secondary { background: #eef4fa; border-color: #c6dcf2; color: #1f4e79; }\n\n  /* Responsive Mobile Layout */\n  @media (max-width: 960px) {\n    .list-summary-grid { grid-template-columns: repeat(3, 1fr); }\n    .chart-card { grid-column: 1 / -1; }\n  }\n  @media (max-width: 760px) {\n    .header-inner { padding: 9px 12px; }\n    .main-container { padding: 12px 10px calc(28px + var(--safe-bottom)); }\n    .search-input { width: 100%; font-size: 16px; }\n    .search-wrap { flex: 1 1 180px; }\n    .summary-pill { margin-left: 0; }\n\n    /* Compact mobile month calendar */\n    .day-cell {\n      min-height: 54px;\n      padding: 5px 2px 4px;\n      align-items: center;\n      cursor: pointer;\n    }\n    .day-cell.selected { background: var(--accent-soft); }\n    .day-cell.selected::after {\n      content: '';\n      position: absolute;\n      inset: 1px;\n      border: 2px solid var(--accent);\n      border-radius: 6px;\n      pointer-events: none;\n    }\n    .day-cell-head { justify-content: center; }\n    .day-total, .meal-chip { display: none; }\n    .mobile-dots {\n      display: flex;\n      align-items: center;\n      justify-content: center;\n      gap: 3px;\n      flex-wrap: wrap;\n      max-width: 34px;\n      min-height: 8px;\n    }\n    .mobile-dot { width: 6px; height: 6px; border-radius: 50%; }\n    .mobile-day-price { display: block; font-size: 9.5px; color: var(--text-muted); line-height: 1; }\n    .mobile-day-panel { display: block; }\n\n    /* Mobile week view as vertical day stack */\n    .week-grid { grid-template-columns: 1fr; }\n    .week-col { min-height: auto; }\n    .week-thumb { height: 140px; }\n\n    /* Mobile list as cards instead of wide table */\n    .table-wrap { display: none; }\n    .mobile-list-cards { display: flex; flex-direction: column; gap: 10px; }\n    .kpi-val { font-size: 16px; }\n\n    /* Detail modal becomes bottom sheet on mobile */\n    .detail-backdrop { align-items: flex-end; padding: 0; }\n    .detail-dialog { border-radius: 18px 18px 0 0; max-width: 100%; padding-bottom: var(--safe-bottom); }\n  }\n  @media (min-width: 761px) {\n    .mobile-day-price { display: none; }\n  }\n</style>\n</head>\n<body>\n\n<header class=\"app-header\">\n  <div class=\"header-inner\">\n    <div class=\"header-row\">\n      <div class=\"brand\">\n        <div class=\"brand-logo\" aria-hidden=\"true\">\n          <svg class=\"ico\" style=\"width:19px;height:19px;\" viewBox=\"0 0 24 24\">\n            <path d=\"M4 3v7a3 3 0 0 0 6 0V3M7 3v18M16 3v18M16 3c3 0 4 2.5 4 6s-1 5-4 5\"/>\n          </svg>\n        </div>\n        <span class=\"brand-title\" id=\"viewerTitle\">__VIEWER_TITLE__</span>\n        <span class=\"readonly-badge\">\n          <svg class=\"ico\" style=\"width:12px;height:12px;\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"11\" width=\"18\" height=\"11\" rx=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/></svg>\n          閲覧専用\n        </span>\n      </div>\n      <div class=\"toolbar-group\">\n        <span class=\"updated-label num\" id=\"updatedLabel\"></span>\n        <button type=\"button\" id=\"btnWeekStart\" style=\"font-size:12px;padding:5px 9px;\">月曜始まり</button>\n      </div>\n    </div>\n\n    <div class=\"header-row\">\n      <div class=\"toolbar-group\">\n        <div class=\"segmented\" role=\"tablist\" aria-label=\"表示切替\">\n          <button type=\"button\" data-view=\"month\" class=\"active\">月間</button>\n          <button type=\"button\" data-view=\"week\">週間</button>\n          <button type=\"button\" data-view=\"list\">一覧・集計</button>\n        </div>\n        <div class=\"period-nav\">\n          <button type=\"button\" class=\"btn-round\" id=\"btnPrev\" aria-label=\"前の期間\">\n            <svg class=\"ico\" viewBox=\"0 0 24 24\"><polyline points=\"15 18 9 12 15 6\"/></svg>\n          </button>\n          <button type=\"button\" id=\"btnToday\" style=\"padding:5px 10px;font-size:13px;\">今日</button>\n          <button type=\"button\" class=\"btn-round\" id=\"btnNext\" aria-label=\"次の期間\">\n            <svg class=\"ico\" viewBox=\"0 0 24 24\"><polyline points=\"9 18 15 12 9 6\"/></svg>\n          </button>\n          <span class=\"period-label num\" id=\"periodLabel\"></span>\n        </div>\n      </div>\n\n      <div class=\"filter-bar\">\n        <div class=\"cat-scroll\" id=\"catPills\">\n          <button type=\"button\" class=\"cat-pill active\" data-cat=\"all\">すべて</button>\n          <button type=\"button\" class=\"cat-pill\" data-cat=\"lunch\">ランチ</button>\n          <button type=\"button\" class=\"cat-pill\" data-cat=\"snack\">おやつ</button>\n          <button type=\"button\" class=\"cat-pill\" data-cat=\"breakfast\">朝食</button>\n          <button type=\"button\" class=\"cat-pill\" data-cat=\"dinner\">夕食</button>\n          <button type=\"button\" class=\"cat-pill\" data-cat=\"other\">その他</button>\n        </div>\n        <div class=\"search-wrap\">\n          <svg class=\"ico\" viewBox=\"0 0 24 24\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><line x1=\"21\" y1=\"21\" x2=\"16.65\" y2=\"16.65\"/></svg>\n          <input type=\"search\" class=\"search-input\" id=\"searchInput\" placeholder=\"メニュー・店名・メモ検索\">\n          <button type=\"button\" class=\"search-clear\" id=\"btnSearchClear\" aria-label=\"クリア\">×</button>\n        </div>\n        <div class=\"summary-pill\">\n          表示中 <strong class=\"num\" id=\"sumCount\">0</strong>件 / <strong class=\"num\" id=\"sumPrice\">¥0</strong>\n        </div>\n      </div>\n    </div>\n  </div>\n</header>\n\n<main class=\"main-container\" id=\"mainContainer\"></main>\n\n<div class=\"detail-backdrop\" id=\"detailBackdrop\" role=\"dialog\" aria-modal=\"true\" aria-hidden=\"true\">\n  <div class=\"detail-dialog\">\n    <div class=\"detail-img-wrap\" id=\"detailImgWrap\"></div>\n    <div class=\"detail-body\">\n      <div class=\"detail-meta-row\">\n        <span class=\"num\" id=\"detailDate\"></span>\n        <span class=\"stars\" id=\"detailStars\"></span>\n      </div>\n      <div class=\"detail-food\" id=\"detailFood\"></div>\n      <div class=\"detail-shop\" id=\"detailShopRow\">\n        <svg class=\"ico\" style=\"width:15px;height:15px;\" viewBox=\"0 0 24 24\"><path d=\"M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/><polyline points=\"9 22 9 12 15 12 15 22\"/></svg>\n        <span id=\"detailShop\"></span>\n      </div>\n      <div class=\"detail-memo\" id=\"detailMemo\"></div>\n      <div class=\"detail-links\" id=\"detailLinks\"></div>\n    </div>\n  </div>\n</div>\n\n__OPEN_SCRIPT__ id=\"umasou-embedded-data\" type=\"application/json\">__EMBEDDED_DATA_JSON____CLOSE_SCRIPT__\n__OPEN_SCRIPT__>\n(() => {\n  'use strict';\n\n  const CATEGORIES = {\n    lunch:     { label: 'ランチ', color: '#43a047', cls: 'cat-lunch' },\n    snack:     { label: 'おやつ', color: '#fb8c00', cls: 'cat-snack' },\n    breakfast: { label: '朝食',   color: '#1e88e5', cls: 'cat-breakfast' },\n    dinner:    { label: '夕食',   color: '#8e24aa', cls: 'cat-dinner' },\n    other:     { label: 'その他', color: '#546e7a', cls: 'cat-other' }\n  };\n  const DOW_JP = ['日', '月', '火', '水', '木', '金', '土'];\n\n  function escapeHtml(str) {\n    return String(str ?? '')\n      .replace(/&/g, '&amp;')\n      .replace(/</g, '&lt;')\n      .replace(/>/g, '&gt;')\n      .replace(/\"/g, '&quot;')\n      .replace(/'/g, '&#39;');\n  }\n  function sanitizeUrl(url) {\n    const s = String(url ?? '').trim();\n    return /^https?:\\/\\/[^\\s]+$/i.test(s) ? s : '';\n  }\n  function sanitizeImageData(data) {\n    const s = String(data ?? '').trim();\n    return /^data:image\\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s) ? s : '';\n  }\n  function pad2(n) { return String(n).padStart(2, '0'); }\n  function formatDateKey(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }\n  function parseDateKey(key) {\n    const m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(key ?? ''));\n    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;\n  }\n  function formatDateJP(key) {\n    const d = parseDateKey(key);\n    return d ? `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${DOW_JP[d.getDay()]}）` : (key || '');\n  }\n  function formatShortDateJP(key) {\n    const d = parseDateKey(key);\n    return d ? `${d.getMonth() + 1}月${d.getDate()}日（${DOW_JP[d.getDay()]}）` : (key || '');\n  }\n  function formatYen(val) {\n    if (val === null || val === undefined || val === '' || Number.isNaN(Number(val))) return '';\n    return '¥' + Math.round(Number(val)).toLocaleString('ja-JP');\n  }\n  function formatStars(rating) {\n    const r = Number(rating);\n    if (!r || r < 1) return '';\n    const c = Math.min(5, Math.max(1, Math.round(r)));\n    return '★'.repeat(c) + '☆'.repeat(5 - c);\n  }\n\n  let payload = { title: 'うまそうカレンダー', exportedAtLabel: '', records: [] };\n  try {\n    const raw = document.getElementById('umasou-embedded-data').textContent;\n    const parsed = JSON.parse(raw);\n    if (parsed && Array.isArray(parsed.records)) payload = parsed;\n  } catch { /* ignore */ }\n\n  const records = (payload.records || []).map((item, idx) => {\n    const pNum = item.price === null || item.price === undefined || item.price === '' ? null : Number(item.price);\n    return {\n      id: String(item.id || ('r_' + idx)),\n      date: String(item.date || ''),\n      category: CATEGORIES[item.category] ? item.category : 'other',\n      foodName: String(item.foodName || '').trim(),\n      shopName: String(item.shopName || '').trim(),\n      price: pNum !== null && !Number.isNaN(pNum) ? Math.round(pNum) : null,\n      rating: item.rating ? Math.min(5, Math.max(1, Math.round(Number(item.rating)))) : null,\n      memo: String(item.memo || '').trim(),\n      url: sanitizeUrl(item.url),\n      imageData: sanitizeImageData(item.imageData),\n      createdAt: String(item.createdAt || '')\n    };\n  }).filter(r => parseDateKey(r.date) && r.foodName);\n\n  const today = new Date();\n  const todayKey = formatDateKey(today);\n\n  let initialDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());\n  let initialSelected = todayKey;\n  if (records.length > 0) {\n    const sortedDates = records.map(r => r.date).sort();\n    const latestDate = sortedDates[sortedDates.length - 1];\n    const hasCurrMonth = records.some(r => {\n      const d = parseDateKey(r.date);\n      return d && d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth();\n    });\n    if (!hasCurrMonth) {\n      const d = parseDateKey(latestDate);\n      if (d) initialDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());\n    }\n    const hasToday = records.some(r => r.date === todayKey);\n    if (!hasToday) initialSelected = latestDate;\n  }\n\n  const state = {\n    view: 'month',\n    listScope: 'period',\n    weekStartsOnMonday: true,\n    cursorDate: initialDate,\n    selectedDate: initialSelected,\n    filterCategory: 'all',\n    searchQuery: ''\n  };\n\n  const el = {\n    main: document.getElementById('mainContainer'),\n    updatedLabel: document.getElementById('updatedLabel'),\n    periodLabel: document.getElementById('periodLabel'),\n    btnWeekStart: document.getElementById('btnWeekStart'),\n    searchInput: document.getElementById('searchInput'),\n    btnSearchClear: document.getElementById('btnSearchClear'),\n    sumCount: document.getElementById('sumCount'),\n    sumPrice: document.getElementById('sumPrice'),\n    detailBackdrop: document.getElementById('detailBackdrop'),\n    detailImgWrap: document.getElementById('detailImgWrap'),\n    detailDate: document.getElementById('detailDate'),\n    detailStars: document.getElementById('detailStars'),\n    detailFood: document.getElementById('detailFood'),\n    detailShopRow: document.getElementById('detailShopRow'),\n    detailShop: document.getElementById('detailShop'),\n    detailMemo: document.getElementById('detailMemo'),\n    detailLinks: document.getElementById('detailLinks')\n  };\n\n  if (payload.exportedAtLabel) {\n    el.updatedLabel.textContent = '最終更新: ' + payload.exportedAtLabel;\n  }\n\n  function getWeekStart(date) {\n    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());\n    const day = d.getDay();\n    const diff = state.weekStartsOnMonday ? (day === 0 ? -6 : 1 - day) : -day;\n    d.setDate(d.getDate() + diff);\n    return d;\n  }\n\n  function getFiltered() {\n    const q = state.searchQuery.trim().toLowerCase();\n    return records.filter(r => {\n      if (state.filterCategory !== 'all' && r.category !== state.filterCategory) return false;\n      if (q) {\n        const hay = `${r.foodName} ${r.shopName} ${r.memo}`.toLowerCase();\n        if (!hay.includes(q)) return false;\n      }\n      return true;\n    });\n  }\n\n  function getPeriodRange() {\n    const y = state.cursorDate.getFullYear();\n    const m = state.cursorDate.getMonth();\n    if (state.view === 'week') {\n      const start = getWeekStart(state.cursorDate);\n      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);\n      return { startKey: formatDateKey(start), endKey: formatDateKey(end), start, end };\n    }\n    const start = new Date(y, m, 1);\n    const end = new Date(y, m + 1, 0);\n    return { startKey: formatDateKey(start), endKey: formatDateKey(end), start, end };\n  }\n\n  function getPeriodRecords() {\n    const filtered = getFiltered();\n    if (state.view === 'list' && state.listScope === 'all') {\n      return filtered.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));\n    }\n    const { startKey, endKey } = getPeriodRange();\n    return filtered\n      .filter(r => r.date >= startKey && r.date <= endKey)\n      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));\n  }\n\n  function buildMealCardHtml(r, showDate) {\n    const cat = CATEGORIES[r.category] || CATEGORIES.other;\n    const thumb = r.imageData\n      ? `<img class=\"meal-thumb\" src=\"${r.imageData}\" alt=\"${escapeHtml(r.foodName)}\" loading=\"lazy\">`\n      : `<div class=\"meal-thumb-empty\"><svg class=\"ico\" style=\"width:20px;height:20px;opacity:0.45;\" viewBox=\"0 0 24 24\"><path d=\"M4 3v7a3 3 0 0 0 6 0V3M7 3v18M16 3v18M16 3c3 0 4 2.5 4 6s-1 5-4 5\"/></svg><span>写真なし</span></div>`;\n    const priceStr = formatYen(r.price);\n    const stars = formatStars(r.rating);\n    return `\n      <article class=\"meal-card\" data-record-id=\"${escapeHtml(r.id)}\">\n        ${thumb}\n        <div class=\"meal-card-body\">\n          <div class=\"meal-card-top\">\n            <div style=\"display:flex;align-items:center;gap:6px;\">\n              <span class=\"cat-tag ${cat.cls}\">${cat.label}</span>\n              ${showDate ? `<span class=\"num\" style=\"font-size:12px;color:var(--text-sub);\">${escapeHtml(formatShortDateJP(r.date))}</span>` : ''}\n            </div>\n            ${priceStr ? `<span class=\"num\" style=\"font-weight:700;\">${escapeHtml(priceStr)}</span>` : ''}\n          </div>\n          <div class=\"meal-name\">${escapeHtml(r.foodName)}</div>\n          <div class=\"meal-meta\">\n            <span class=\"meal-shop\">${escapeHtml(r.shopName)}</span>\n            ${stars ? `<span class=\"stars\">${stars}</span>` : ''}\n          </div>\n          ${r.memo ? `<div class=\"meal-memo-preview\">${escapeHtml(r.memo)}</div>` : ''}\n        </div>\n      </article>\n    `;\n  }\n\n  function render() {\n    el.btnWeekStart.textContent = state.weekStartsOnMonday ? '月曜始まり' : '日曜始まり';\n    const { start, end } = getPeriodRange();\n    if (state.view === 'week') {\n      const sy = start.getFullYear(), ey = end.getFullYear();\n      el.periodLabel.textContent = `${sy}/${start.getMonth() + 1}/${start.getDate()}〜${sy === ey ? '' : ey + '/'}${end.getMonth() + 1}/${end.getDate()}`;\n    } else if (state.view === 'list' && state.listScope === 'all') {\n      el.periodLabel.textContent = '全期間';\n    } else {\n      el.periodLabel.textContent = `${state.cursorDate.getFullYear()}年${state.cursorDate.getMonth() + 1}月`;\n    }\n\n    const periodRecs = getPeriodRecords();\n    const totalPrice = periodRecs.reduce((s, r) => s + (Number(r.price) || 0), 0);\n    el.sumCount.textContent = periodRecs.length.toLocaleString('ja-JP');\n    el.sumPrice.textContent = '¥' + Math.round(totalPrice).toLocaleString('ja-JP');\n\n    if (state.view === 'month') renderMonth();\n    else if (state.view === 'week') renderWeek();\n    else renderList(periodRecs);\n  }\n\n  function renderMonth() {\n    const y = state.cursorDate.getFullYear();\n    const m = state.cursorDate.getMonth();\n    const first = new Date(y, m, 1);\n    const last = new Date(y, m + 1, 0);\n    const gridStart = getWeekStart(first);\n    const cellCount = Math.max(35, Math.ceil(((last - gridStart) / 86400000 + 1) / 7) * 7);\n\n    const weekdays = state.weekStartsOnMonday\n      ? [{ l: '月', c: '' }, { l: '火', c: '' }, { l: '水', c: '' }, { l: '木', c: '' }, { l: '金', c: '' }, { l: '土', c: 'sat' }, { l: '日', c: 'sun' }]\n      : [{ l: '日', c: 'sun' }, { l: '月', c: '' }, { l: '火', c: '' }, { l: '水', c: '' }, { l: '木', c: '' }, { l: '金', c: '' }, { l: '土', c: 'sat' }];\n\n    const byDate = new Map();\n    for (const r of getFiltered()) {\n      if (!byDate.has(r.date)) byDate.set(r.date, []);\n      byDate.get(r.date).push(r);\n    }\n\n    let cells = '';\n    for (let i = 0; i < cellCount; i++) {\n      const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);\n      const key = formatDateKey(d);\n      const dow = d.getDay();\n      const dowCls = dow === 0 ? 'sun' : (dow === 6 ? 'sat' : '');\n      const items = byDate.get(key) || [];\n      const daySum = items.reduce((s, r) => s + (Number(r.price) || 0), 0);\n\n      const chips = items.map(r => {\n        const cat = CATEGORIES[r.category] || CATEGORIES.other;\n        const p = formatYen(r.price);\n        const cam = r.imageData ? `<svg class=\"chip-cam\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/></svg>` : '';\n        return `<div class=\"meal-chip ${cat.cls}\" data-record-id=\"${escapeHtml(r.id)}\"><span class=\"chip-dot\" style=\"background:${cat.color}\"></span><span class=\"chip-name\">${escapeHtml(r.foodName)}</span>${cam}${p ? `<span class=\"chip-price num\">${escapeHtml(p)}</span>` : ''}</div>`;\n      }).join('');\n\n      const dots = items.slice(0, 6).map(r => `<span class=\"mobile-dot\" style=\"background:${(CATEGORIES[r.category] || CATEGORIES.other).color}\"></span>`).join('');\n\n      cells += `\n        <div class=\"day-cell ${d.getMonth() !== m ? 'other-month' : ''} ${key === todayKey ? 'today' : ''} ${key === state.selectedDate ? 'selected' : ''}\" data-select-date=\"${key}\">\n          <div class=\"day-cell-head\">\n            <span class=\"day-num num ${dowCls}\">${d.getDate()}</span>\n            ${daySum > 0 ? `<span class=\"day-total num\">${escapeHtml(formatYen(daySum))}</span>` : ''}\n          </div>\n          ${chips}\n          <div class=\"mobile-dots\">${dots}</div>\n          ${daySum > 0 ? `<span class=\"mobile-day-price num\">${escapeHtml(formatYen(daySum))}</span>` : ''}\n        </div>\n      `;\n    }\n\n    const selItems = byDate.get(state.selectedDate) || [];\n    const selSum = selItems.reduce((s, r) => s + (Number(r.price) || 0), 0);\n\n    el.main.innerHTML = `\n      <div class=\"calendar-card\">\n        <div class=\"month-weekdays\">${weekdays.map(w => `<div class=\"weekday-head ${w.c}\">${w.l}</div>`).join('')}</div>\n        <div class=\"month-grid\">${cells}</div>\n      </div>\n      <section class=\"mobile-day-panel\">\n        <div style=\"display:flex;align-items:center;justify-content:space-between;margin:4px 2px 10px;\">\n          <strong class=\"num\" style=\"font-size:15.5px;\">${escapeHtml(formatShortDateJP(state.selectedDate))}</strong>\n          <span class=\"num\" style=\"font-size:12.5px;color:var(--text-sub);\">${selItems.length}件${selSum > 0 ? '・' + formatYen(selSum) : ''}</span>\n        </div>\n        ${selItems.length\n          ? `<div class=\"meal-list\">${selItems.map(r => buildMealCardHtml(r, false)).join('')}</div>`\n          : `<div class=\"empty-box\">この日の記録はありません。</div>`}\n      </section>\n    `;\n\n    el.main.querySelectorAll('[data-select-date]').forEach(cell => {\n      cell.addEventListener('click', e => {\n        if (e.target.closest('[data-record-id]')) return;\n        const key = cell.dataset.selectDate;\n        state.selectedDate = key;\n        const parsed = parseDateKey(key);\n        if (parsed && (parsed.getMonth() !== m || parsed.getFullYear() !== y)) {\n          state.cursorDate = new Date(parsed.getFullYear(), parsed.getMonth(), 1);\n        }\n        render();\n      });\n    });\n    bindRecordClicks();\n  }\n\n  function renderWeek() {\n    const start = getWeekStart(state.cursorDate);\n    const byDate = new Map();\n    for (const r of getFiltered()) {\n      if (!byDate.has(r.date)) byDate.set(r.date, []);\n      byDate.get(r.date).push(r);\n    }\n\n    let cols = '';\n    for (let i = 0; i < 7; i++) {\n      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);\n      const key = formatDateKey(d);\n      const dow = d.getDay();\n      const dowCls = dow === 0 ? 'sun' : (dow === 6 ? 'sat' : '');\n      const items = byDate.get(key) || [];\n      const daySum = items.reduce((s, r) => s + (Number(r.price) || 0), 0);\n\n      const cards = items.length\n        ? items.map(r => {\n            const cat = CATEGORIES[r.category] || CATEGORIES.other;\n            const p = formatYen(r.price);\n            const stars = formatStars(r.rating);\n            return `\n              <article class=\"week-card\" data-record-id=\"${escapeHtml(r.id)}\">\n                ${r.imageData ? `<img class=\"week-thumb\" src=\"${r.imageData}\" alt=\"${escapeHtml(r.foodName)}\" loading=\"lazy\">` : ''}\n                <div class=\"week-card-inner\">\n                  <div style=\"display:flex;align-items:center;justify-content:space-between;gap:4px;\">\n                    <span class=\"cat-tag ${cat.cls}\">${cat.label}</span>\n                    ${p ? `<span class=\"num\" style=\"font-weight:700;font-size:12px;\">${escapeHtml(p)}</span>` : ''}\n                  </div>\n                  <div class=\"week-card-food\">${escapeHtml(r.foodName)}</div>\n                  ${r.shopName ? `<div class=\"week-card-shop\">${escapeHtml(r.shopName)}</div>` : ''}\n                  ${stars ? `<div class=\"stars\" style=\"font-size:12px;\">${stars}</div>` : ''}\n                  ${r.memo ? `<div class=\"week-card-memo\">${escapeHtml(r.memo)}</div>` : ''}\n                </div>\n              </article>\n            `;\n          }).join('')\n        : `<div style=\"font-size:12px;color:var(--text-muted);padding:8px 4px;\">記録なし</div>`;\n\n      cols += `\n        <section class=\"week-col ${key === todayKey ? 'today' : ''}\">\n          <div class=\"week-col-head\">\n            <div><strong class=\"num\" style=\"font-size:16px;\">${d.getMonth() + 1}/${d.getDate()}</strong> <span class=\"${dowCls}\" style=\"font-size:12px;font-weight:700;\">（${DOW_JP[dow]}）</span></div>\n            ${daySum > 0 ? `<span class=\"num\" style=\"font-size:12px;color:var(--text-sub);\">${escapeHtml(formatYen(daySum))}</span>` : ''}\n          </div>\n          <div class=\"week-col-body\">${cards}</div>\n        </section>\n      `;\n    }\n\n    el.main.innerHTML = `<div class=\"week-grid\">${cols}</div>`;\n    bindRecordClicks();\n  }\n\n  function renderList(recs) {\n    const count = recs.length;\n    const totalPrice = recs.reduce((s, r) => s + (Number(r.price) || 0), 0);\n    const priced = recs.filter(r => r.price !== null && r.price !== '' && !Number.isNaN(Number(r.price))).length;\n    const avg = priced > 0 ? Math.round(totalPrice / priced) : 0;\n\n    const cats = Object.keys(CATEGORIES).map(k => {\n      const sub = recs.filter(r => r.category === k);\n      const sum = sub.reduce((s, r) => s + (Number(r.price) || 0), 0);\n      return { key: k, ...CATEGORIES[k], count: sub.length, sum };\n    }).filter(x => x.count > 0);\n\n    const basis = totalPrice > 0 ? totalPrice : count;\n    let svgRects = '', xAcc = 0;\n    if (basis > 0) {\n      for (const c of cats) {\n        const pct = ((totalPrice > 0 ? c.sum : c.count) / basis) * 100;\n        svgRects += `<rect x=\"${xAcc.toFixed(2)}%\" y=\"0\" width=\"${pct.toFixed(2)}%\" height=\"16\" fill=\"${c.color}\"/>`;\n        xAcc += pct;\n      }\n    } else {\n      svgRects = `<rect x=\"0\" y=\"0\" width=\"100%\" height=\"16\" fill=\"#e5ece5\"/>`;\n    }\n\n    const legend = cats.length\n      ? cats.map(c => `<span class=\"legend-item\"><span class=\"legend-swatch\" style=\"background:${c.color}\"></span>${c.label} <strong class=\"num\">${c.count}</strong>件${c.sum > 0 ? ` (<span class=\"num\">${formatYen(c.sum)}</span>)` : ''}</span>`).join('')\n      : '<span>該当データなし</span>';\n\n    const rows = recs.length\n      ? recs.map(r => {\n          const cat = CATEGORIES[r.category] || CATEGORIES.other;\n          const thumb = r.imageData\n            ? `<img class=\"list-thumb\" src=\"${r.imageData}\" alt=\"\" loading=\"lazy\">`\n            : `<div class=\"list-thumb-empty\"><svg class=\"ico\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8.5\" cy=\"8.5\" r=\"1.5\"/><polyline points=\"21 15 16 10 5 21\"/></svg></div>`;\n          return `\n            <tr data-record-id=\"${escapeHtml(r.id)}\">\n              <td class=\"num\" style=\"white-space:nowrap;\">${escapeHtml(formatDateJP(r.date))}</td>\n              <td><span class=\"cat-tag ${cat.cls}\">${cat.label}</span></td>\n              <td>${thumb}</td>\n              <td style=\"font-weight:700;\">${escapeHtml(r.foodName)}</td>\n              <td>${escapeHtml(r.shopName || '—')}</td>\n              <td class=\"right num\" style=\"font-weight:700;white-space:nowrap;\">${r.price !== null ? escapeHtml(formatYen(r.price)) : '—'}</td>\n              <td class=\"stars\" style=\"white-space:nowrap;\">${formatStars(r.rating) || '<span style=\"color:var(--text-muted)\">—</span>'}</td>\n              <td style=\"max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-sub);\">${escapeHtml(r.memo)}</td>\n            </tr>\n          `;\n        }).join('')\n      : `<tr><td colspan=\"8\" style=\"text-align:center;padding:30px;color:var(--text-muted);\">条件に一致する記録がありません。</td></tr>`;\n\n    el.main.innerHTML = `\n      <div style=\"margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;\">\n        <div class=\"segmented\">\n          <button type=\"button\" id=\"btnScopePeriod\" class=\"${state.listScope === 'period' ? 'active' : ''}\">表示月のみ</button>\n          <button type=\"button\" id=\"btnScopeAll\" class=\"${state.listScope === 'all' ? 'active' : ''}\">全期間（${records.length}件）</button>\n        </div>\n        <span style=\"font-size:12px;color:var(--text-sub);\">項目をクリック / タップすると写真と詳細を拡大表示します。</span>\n      </div>\n\n      <div class=\"list-summary-grid\">\n        <div class=\"kpi-card\"><div class=\"kpi-label\">記録件数</div><div class=\"kpi-val num\">${count.toLocaleString('ja-JP')}件</div></div>\n        <div class=\"kpi-card\"><div class=\"kpi-label\">合計金額</div><div class=\"kpi-val num\">${formatYen(totalPrice)}</div></div>\n        <div class=\"kpi-card\"><div class=\"kpi-label\">平均単価</div><div class=\"kpi-val num\">${formatYen(avg)}</div></div>\n        <div class=\"chart-card\">\n          <svg width=\"100%\" height=\"16\" style=\"border-radius:8px;overflow:hidden;display:block;\">${svgRects}</svg>\n          <div class=\"chart-legend\">${legend}</div>\n        </div>\n      </div>\n\n      <div class=\"table-wrap\">\n        <table class=\"meal-table\">\n          <thead><tr><th>日付</th><th>区分</th><th>写真</th><th>食べたもの</th><th>お店・場所</th><th class=\"right\">金額</th><th>満足度</th><th>メモ</th></tr></thead>\n          <tbody>${rows}</tbody>\n        </table>\n      </div>\n\n      <div class=\"mobile-list-cards\">\n        ${recs.length ? recs.map(r => buildMealCardHtml(r, true)).join('') : `<div class=\"empty-box\">条件に一致する記録がありません。</div>`}\n      </div>\n    `;\n\n    document.getElementById('btnScopePeriod').addEventListener('click', () => { state.listScope = 'period'; render(); });\n    document.getElementById('btnScopeAll').addEventListener('click', () => { state.listScope = 'all'; render(); });\n    bindRecordClicks();\n  }\n\n  function bindRecordClicks() {\n    el.main.querySelectorAll('[data-record-id]').forEach(node => {\n      node.addEventListener('click', e => {\n        e.stopPropagation();\n        openDetail(node.getAttribute('data-record-id'));\n      });\n    });\n  }\n\n  function openDetail(id) {\n    const rec = records.find(r => r.id === id);\n    if (!rec) return;\n    const cat = CATEGORIES[rec.category] || CATEGORIES.other;\n    const p = formatYen(rec.price);\n\n    el.detailImgWrap.innerHTML = `\n      ${rec.imageData\n        ? `<img src=\"${rec.imageData}\" alt=\"${escapeHtml(rec.foodName)}\">`\n        : `<div style=\"display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--text-muted);\"><svg class=\"ico\" style=\"width:40px;height:40px;opacity:0.4;\" viewBox=\"0 0 24 24\"><path d=\"M4 3v7a3 3 0 0 0 6 0V3M7 3v18M16 3v18M16 3c3 0 4 2.5 4 6s-1 5-4 5\"/></svg><span style=\"font-size:12.5px;\">写真未登録</span></div>`}\n      <span class=\"cat-tag ${cat.cls} detail-cat-float\">${cat.label}</span>\n      ${p ? `<span class=\"detail-price-float num\">${escapeHtml(p)}</span>` : ''}\n      <button type=\"button\" class=\"detail-close\" id=\"btnDetailClose\" aria-label=\"閉じる\">✕</button>\n    `;\n    document.getElementById('btnDetailClose').addEventListener('click', closeDetail);\n\n    el.detailDate.textContent = formatDateJP(rec.date);\n    el.detailStars.textContent = formatStars(rec.rating);\n    el.detailFood.textContent = rec.foodName;\n    if (rec.shopName) {\n      el.detailShopRow.style.display = 'flex';\n      el.detailShop.textContent = rec.shopName;\n    } else {\n      el.detailShopRow.style.display = 'none';\n    }\n    if (rec.memo) {\n      el.detailMemo.style.display = 'block';\n      el.detailMemo.textContent = rec.memo;\n    } else {\n      el.detailMemo.style.display = 'none';\n    }\n\n    const links = [];\n    if (rec.url) {\n      links.push(`<a class=\"detail-link-btn\" href=\"${escapeHtml(rec.url)}\" target=\"_blank\" rel=\"noopener noreferrer\"><svg class=\"ico\" viewBox=\"0 0 24 24\"><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/><polyline points=\"15 3 21 3 21 9\"/><line x1=\"10\" y1=\"14\" x2=\"21\" y2=\"3\"/></svg>登録サイトを開く</a>`);\n    }\n    const qTerms = [rec.shopName, rec.foodName].filter(Boolean).join(' ').trim();\n    if (qTerms) {\n      links.push(`<a class=\"detail-link-btn secondary\" href=\"https://www.google.com/search?q=${encodeURIComponent(qTerms)}\" target=\"_blank\" rel=\"noopener noreferrer\"><svg class=\"ico\" viewBox=\"0 0 24 24\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><line x1=\"21\" y1=\"21\" x2=\"16.65\" y2=\"16.65\"/></svg>Googleで検索</a>`);\n    }\n    const mTerms = (rec.shopName || rec.foodName || '').trim();\n    if (mTerms) {\n      links.push(`<a class=\"detail-link-btn secondary\" href=\"https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mTerms)}\" target=\"_blank\" rel=\"noopener noreferrer\"><svg class=\"ico\" viewBox=\"0 0 24 24\"><path d=\"M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/></svg>マップで探す</a>`);\n    }\n    el.detailLinks.innerHTML = links.join('');\n\n    el.detailBackdrop.classList.add('open');\n    el.detailBackdrop.setAttribute('aria-hidden', 'false');\n  }\n\n  function closeDetail() {\n    el.detailBackdrop.classList.remove('open');\n    el.detailBackdrop.setAttribute('aria-hidden', 'true');\n  }\n\n  el.detailBackdrop.addEventListener('click', e => { if (e.target === el.detailBackdrop) closeDetail(); });\n  window.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });\n\n  document.querySelectorAll('[data-view]').forEach(btn => {\n    btn.addEventListener('click', () => {\n      document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('active'));\n      btn.classList.add('active');\n      state.view = btn.dataset.view;\n      render();\n    });\n  });\n\n  document.getElementById('btnPrev').addEventListener('click', () => {\n    const d = state.cursorDate;\n    if (state.view === 'week') state.cursorDate = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 7);\n    else state.cursorDate = new Date(d.getFullYear(), d.getMonth() - 1, 1);\n    render();\n  });\n  document.getElementById('btnNext').addEventListener('click', () => {\n    const d = state.cursorDate;\n    if (state.view === 'week') state.cursorDate = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7);\n    else state.cursorDate = new Date(d.getFullYear(), d.getMonth() + 1, 1);\n    render();\n  });\n  document.getElementById('btnToday').addEventListener('click', () => {\n    state.cursorDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());\n    state.selectedDate = todayKey;\n    if (state.view === 'list') state.listScope = 'period';\n    render();\n  });\n  el.btnWeekStart.addEventListener('click', () => {\n    state.weekStartsOnMonday = !state.weekStartsOnMonday;\n    render();\n  });\n  document.getElementById('catPills').querySelectorAll('.cat-pill').forEach(p => {\n    p.addEventListener('click', () => {\n      document.getElementById('catPills').querySelectorAll('.cat-pill').forEach(x => x.classList.remove('active'));\n      p.classList.add('active');\n      state.filterCategory = p.dataset.cat;\n      render();\n    });\n  });\n  el.searchInput.addEventListener('input', () => {\n    state.searchQuery = el.searchInput.value;\n    el.btnSearchClear.classList.toggle('show', state.searchQuery.length > 0);\n    render();\n  });\n  el.btnSearchClear.addEventListener('click', () => {\n    el.searchInput.value = '';\n    state.searchQuery = '';\n    el.btnSearchClear.classList.remove('show');\n    render();\n  });\n\n  render();\n})();\n__CLOSE_SCRIPT__\n</body>\n</html>\n";
+
+  function formatExportedAtLabel() {
+    const d = new Date();
+    return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function normalizeHtmlFileName(name, fallback = 'view.html') {
+    let s = String(name || '').trim().replace(/[\\/:*?"<>|]/g, '');
+    if (!s) s = fallback;
+    if (!/\.html?$/i.test(s)) s += '.html';
+    return s;
+  }
+
+  function buildShareViewerHtml(records, titleText) {
+    const cleanTitle = String(titleText || '').trim() || 'うまそうカレンダー';
+    const payload = {
+      app: 'うまそうカレンダー（閲覧専用）',
+      schemaVersion: '1.0',
+      readonly: true,
+      title: cleanTitle,
+      exportedAt: nowIsoLocal(),
+      exportedAtLabel: formatExportedAtLabel(),
+      records: records
+    };
+    const safeJson = JSON.stringify(payload)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/&/g, '\\u0026')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+
+    return SHARE_VIEWER_TEMPLATE
+      .split('__OPEN_SCRIPT__').join('<' + 'script')
+      .split('__CLOSE_SCRIPT__').join('<' + '/script>')
+      .split('__VIEWER_TITLE__').join(escapeHtml(cleanTitle))
+      .replace('__EMBEDDED_DATA_JSON__', () => safeJson);
+  }
+
+  async function exportShareViewerHtml() {
+    if (state.records.length === 0 && !confirm('まだ記録が0件です。空の閲覧専用HTMLを作成しますか？')) {
+      return;
+    }
+    const fileName = normalizeHtmlFileName(state.shareMeta.fileName, 'view.html');
+    const htmlText = buildShareViewerHtml(state.records, state.shareMeta.title);
+    const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
+    const exportedLabel = formatExportedAtLabel();
+
+    if (navigator.canShare && typeof File !== 'undefined') {
+      try {
+        const file = new File([blob], fileName, { type: 'text/html' });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: `${state.shareMeta.title || 'うまそうカレンダー'}（閲覧専用）` });
+          state.shareMeta.lastExportedAt = exportedLabel;
+          if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+          render();
+          showToast(`閲覧専用版（${fileName}）を生成・共有しました。`, 'success');
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+    state.shareMeta.lastExportedAt = exportedLabel;
+    if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+    render();
+    showToast(`閲覧専用版（${fileName}）を保存しました。`, 'success');
+  }
+
   /* =========================================================
      JSON Export / Import (iOS Share Sheet + Download Fallback)
   ========================================================= */
@@ -2524,6 +3446,17 @@
     if (storageAvailable) {
       const saved = await dbGet(RECORDS_KEY);
       if (Array.isArray(saved)) state.records = saved;
+      const savedMeta = await dbGet(SHARE_META_KEY);
+      if (savedMeta && typeof savedMeta === 'object') {
+        state.shareMeta = {
+          title: savedMeta.title || 'うまそうカレンダー',
+          fileName: savedMeta.fileName || 'view.html',
+          lastExportedAt: savedMeta.lastExportedAt || '',
+          imgScope: ['month', 'week', 'day'].includes(savedMeta.imgScope) ? savedMeta.imgScope : 'month',
+          hidePrice: Boolean(savedMeta.hidePrice),
+          hideMemo: Boolean(savedMeta.hideMemo)
+        };
+      }
     }
     render();
   }
