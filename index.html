@@ -805,6 +805,55 @@
     font-size: 15px;
     font-weight: 700;
   }
+  .detail-share-float {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.38);
+    background: rgba(58, 152, 58, 0.92);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .detail-share-float:active {
+    transform: scale(0.95);
+    background: rgba(45, 128, 45, 0.96);
+  }
+  #imgShareBackdrop {
+    z-index: 95;
+  }
+  .preview-quick-toggles {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .quick-chip-toggle {
+    flex: 1 1 130px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-sub);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+  }
+  .quick-chip-toggle input {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--accent);
+    margin: 0;
+  }
   .detail-body {
     padding: 16px 18px 18px;
     overflow-y: auto;
@@ -1315,6 +1364,16 @@
     </div>
     <div class="detail-body">
       <div id="imgShareSummary" style="font-size:12.5px;color:var(--text-sub);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;"></div>
+      <div class="preview-quick-toggles">
+        <label class="quick-chip-toggle" for="chkQuickHidePrice">
+          <span>金額を隠す</span>
+          <input type="checkbox" id="chkQuickHidePrice">
+        </label>
+        <label class="quick-chip-toggle" for="chkQuickHideMemo">
+          <span>メモを隠す</span>
+          <input type="checkbox" id="chkQuickHideMemo">
+        </label>
+      </div>
       <div class="img-preview-scroll">
         <img id="imgSharePreviewEl" src="" alt="LINE共有用画像プレビュー">
       </div>
@@ -1450,7 +1509,8 @@
     },
     lastShareImageBlob: null,
     lastShareImageName: 'umasou_calendar.jpg',
-    lastShareImageUrl: ''
+    lastShareImageUrl: '',
+    lastShareScopeInfo: null
   };
 
   /* =========================================================
@@ -2215,11 +2275,16 @@
              <span style="font-size:13px;">写真未登録</span>
            </div>`}
       <span class="cat-tag ${cat.cls} detail-cat-float">${cat.label}</span>
+      <button type="button" class="detail-share-float" id="btnDetailShare" aria-label="この記録を画像で共有">
+        <svg class="ico" style="width:15px;height:15px;" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        共有
+      </button>
       ${priceStr ? `<span class="detail-price-float num">${escapeHtml(priceStr)}</span>` : ''}
       <button type="button" class="detail-close-float" id="btnDetailClose" aria-label="閉じる">✕</button>
     `;
 
     document.getElementById('btnDetailClose').addEventListener('click', closeDetailSheet);
+    document.getElementById('btnDetailShare').addEventListener('click', () => shareSingleRecordImage(rec.id));
 
     el.detailDate.textContent = formatDateJP(rec.date);
     el.detailStars.textContent = formatStars(rec.rating);
@@ -2798,7 +2863,9 @@
   async function renderShareCanvas(scopeInfo, opts) {
     const { hidePrice, hideMemo, title } = opts;
     const recs = scopeInfo.records;
+    const isSingle = scopeInfo.scope === 'single';
     const isDayDetail = scopeInfo.scope === 'day';
+    const useHeroLayout = isSingle || isDayDetail;
     const FONT = '"BIZ UDPGothic", "Hiragino Sans", -apple-system, Arial, sans-serif';
     const NUM_FONT = 'Arial, "BIZ UDPGothic", sans-serif';
 
@@ -2821,8 +2888,8 @@
 
     // Choose safe width so total pixels stay safely inside iOS Safari canvas limits
     let W = 1080;
-    if (!isDayDetail && recs.length > 45) W = 900;
-    if (isDayDetail && recs.length > 8) W = 900;
+    if (!useHeroLayout && recs.length > 45) W = 900;
+    if (useHeroLayout && recs.length > 8) W = 900;
     const padX = Math.round(W * 0.037);
     const contentW = W - padX * 2;
 
@@ -2832,7 +2899,7 @@
     // Measure card layouts
     const cardLayouts = recs.map(r => {
       const img = imgMap.get(r.id) || null;
-      if (isDayDetail) {
+      if (useHeroLayout) {
         // Large hero-photo vertical card for specific date
         const cardPad = 24;
         const innerW = contentW - cardPad * 2;
@@ -2910,14 +2977,14 @@
     // Compute Day Overview List height (inside Summary Box for 'day' mode)
     const headerH = 166;
     const dayOverviewListH = (isDayDetail && recs.length > 0) ? (38 + recs.length * 36 + 14) : 0;
-    const summaryH = 88 + dayOverviewListH;
+    const summaryH = isSingle ? 0 : (88 + dayOverviewListH);
     const detailHeadingH = (isDayDetail && recs.length > 0) ? 44 : 0;
     const cardsTotalH = cardLayouts.length > 0
       ? cardLayouts.reduce((s, c) => s + c.cardH + 18, 0)
       : 136;
     const footerH = 66;
 
-    const rawTotalH = headerH + 22 + summaryH + 20 + calSectionH + detailHeadingH + cardsTotalH + footerH;
+    const rawTotalH = headerH + 22 + (summaryH > 0 ? (summaryH + 20) : 0) + calSectionH + detailHeadingH + cardsTotalH + footerH;
     const maxSafeH = Math.min(15200, Math.floor(13500000 / W));
     const totalH = Math.min(maxSafeH, rawTotalH);
 
@@ -2946,7 +3013,7 @@
     ctx.font = `bold 27px ${NUM_FONT}`;
     ctx.fillText(scopeInfo.periodLabel, padX, 92);
 
-    const badgeLabel = isDayDetail ? '1日の概要・拡大写真' : '記録シェア';
+    const badgeLabel = isSingle ? 'ごはんシェア' : (isDayDetail ? '1日の概要・拡大写真' : '記録シェア');
     ctx.font = `bold 20px ${FONT}`;
     const bW = ctx.measureText(badgeLabel).width + 30;
     roundRectPath(ctx, W - padX - bW, 38, bW, 40, 20);
@@ -2981,6 +3048,7 @@
       curY += drawnCalH + 20;
     }
 
+    if (!isSingle) {
     // Summary / Day Overview Card
     roundRectPath(ctx, padX, curY, contentW, summaryH, 16);
     ctx.fillStyle = '#ffffff';
@@ -3088,6 +3156,7 @@
     }
 
     curY += summaryH + 20;
+    }
 
     // For 'month' mode, draw the Mini Monthly Calendar below the Summary Strip
     if (!isDayDetail && showMiniCal) {
@@ -3402,11 +3471,8 @@
     showToast(`${fileName} を保存しました。`, 'success');
   }
 
-  async function generateAndShareLineImage() {
-    const scopeInfo = getRecordsForImageScope(state.shareMeta.imgScope);
-    if (scopeInfo.records.length === 0 && !confirm('選んだ期間に記録が0件です。空のカレンダー画像を作成しますか？')) {
-      return;
-    }
+  async function renderAndOpenShareSheet(scopeInfo, autoTriggerShare = true) {
+    state.lastShareScopeInfo = scopeInfo;
 
     const opts = {
       hidePrice: Boolean(state.shareMeta.hidePrice),
@@ -3435,19 +3501,63 @@
     if (opts.hideMemo) flags.push('メモ非表示');
     const flagStr = flags.length ? `（${flags.join('・')}）` : '（全項目表示）';
 
+    const targetLabel = scopeInfo.scope === 'single'
+      ? `${escapeHtml(scopeInfo.periodLabel)}・${escapeHtml(scopeInfo.records[0]?.foodName || '')}`
+      : `${escapeHtml(scopeInfo.periodLabel)}（${scopeInfo.records.length}件）`;
+
     document.getElementById('imgShareSummary').innerHTML = `
-      <span>対象：<strong>${escapeHtml(scopeInfo.periodLabel)}</strong>（${scopeInfo.records.length}件）</span>
+      <span>対象：<strong>${targetLabel}</strong></span>
       <span style="color:var(--accent-dark);font-weight:700;">${escapeHtml(flagStr)}</span>
     `;
+    document.getElementById('chkQuickHidePrice').checked = opts.hidePrice;
+    document.getElementById('chkQuickHideMemo').checked = opts.hideMemo;
     document.getElementById('imgSharePreviewEl').src = objUrl;
 
     const bd = document.getElementById('imgShareBackdrop');
     bd.classList.add('open');
     bd.setAttribute('aria-hidden', 'false');
 
-    await triggerNativeImageShare();
+    if (autoTriggerShare) {
+      await triggerNativeImageShare();
+    }
   }
 
+  async function generateAndShareLineImage() {
+    const scopeInfo = getRecordsForImageScope(state.shareMeta.imgScope);
+    if (scopeInfo.records.length === 0 && !confirm('選んだ期間に記録が0件です。空のカレンダー画像を作成しますか？')) {
+      return;
+    }
+    await renderAndOpenShareSheet(scopeInfo, true);
+  }
+
+  async function shareSingleRecordImage(recordId) {
+    const rec = state.records.find(r => r.id === recordId);
+    if (!rec) return;
+    const scopeInfo = {
+      scope: 'single',
+      periodLabel: formatDateJP(rec.date),
+      fileTag: `${String(rec.date || todayKey).replace(/-/g, '')}_item`,
+      records: [rec]
+    };
+    await renderAndOpenShareSheet(scopeInfo, true);
+  }
+
+  async function handleQuickToggleChange() {
+    state.shareMeta.hidePrice = document.getElementById('chkQuickHidePrice').checked;
+    state.shareMeta.hideMemo = document.getElementById('chkQuickHideMemo').checked;
+    if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+    // Sync Data Management view checkboxes if currently rendered
+    const dPrice = document.getElementById('chkHidePrice');
+    const dMemo = document.getElementById('chkHideMemo');
+    if (dPrice) dPrice.checked = state.shareMeta.hidePrice;
+    if (dMemo) dMemo.checked = state.shareMeta.hideMemo;
+    if (state.lastShareScopeInfo) {
+      await renderAndOpenShareSheet(state.lastShareScopeInfo, false);
+    }
+  }
+
+  document.getElementById('chkQuickHidePrice').addEventListener('change', handleQuickToggleChange);
+  document.getElementById('chkQuickHideMemo').addEventListener('change', handleQuickToggleChange);
   document.getElementById('btnImgShareClose').addEventListener('click', closeImgShareSheet);
   document.getElementById('imgShareBackdrop').addEventListener('click', e => {
     if (e.target === document.getElementById('imgShareBackdrop')) closeImgShareSheet();
