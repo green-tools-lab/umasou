@@ -2072,8 +2072,13 @@
           <select class="form-control" id="imgScopeSelect">
             <option value="month" ${state.shareMeta.imgScope === 'month' ? 'selected' : ''}>表示中の月（${state.cursorDate.getFullYear()}年${state.cursorDate.getMonth() + 1}月）</option>
             <option value="week" ${state.shareMeta.imgScope === 'week' ? 'selected' : ''}>表示中の週間（${escapeHtml(getWeekRangeLabel())}）</option>
-            <option value="day" ${state.shareMeta.imgScope === 'day' ? 'selected' : ''}>選択中の日（${escapeHtml(formatShortDateJP(state.selectedDate))}）</option>
+            <option value="day" ${state.shareMeta.imgScope === 'day' ? 'selected' : ''}>特定の日付（全体概要＋拡大写真）</option>
           </select>
+        </div>
+
+        <div class="form-group" id="imgDatePickerRow" style="margin-bottom:10px;${state.shareMeta.imgScope === 'day' ? '' : 'display:none;'}">
+          <label class="form-label" for="imgTargetDateInput">共有する日付</label>
+          <input type="date" class="form-control num" id="imgTargetDateInput" value="${escapeHtml(state.selectedDate || todayKey)}">
         </div>
 
         <div class="toggle-list">
@@ -2100,7 +2105,7 @@
         </div>
 
         <div id="imgTargetCountInfo" class="num" style="font-size:12.5px;color:var(--text-sub);margin-bottom:8px;text-align:right;">
-          出力対象：${getRecordsForImageScope(state.shareMeta.imgScope).records.length} 件
+          ${formatImageTargetInfo(state.shareMeta.imgScope)}
         </div>
 
         <button type="button" class="btn-primary btn-block" id="btnGenerateLineImage">
@@ -2168,15 +2173,26 @@
       showToast(state.weekStartsOnMonday ? '月曜始まりに変更しました。' : '日曜始まりに変更しました。');
     });
     const imgScopeSelect = document.getElementById('imgScopeSelect');
+    const imgDatePickerRow = document.getElementById('imgDatePickerRow');
+    const imgTargetDateInput = document.getElementById('imgTargetDateInput');
     const chkHidePrice = document.getElementById('chkHidePrice');
     const chkHideMemo = document.getElementById('chkHideMemo');
     const imgTargetCountInfo = document.getElementById('imgTargetCountInfo');
 
     imgScopeSelect.addEventListener('change', async () => {
       state.shareMeta.imgScope = imgScopeSelect.value;
-      const cnt = getRecordsForImageScope(state.shareMeta.imgScope).records.length;
-      imgTargetCountInfo.textContent = `出力対象：${cnt} 件`;
+      imgDatePickerRow.style.display = state.shareMeta.imgScope === 'day' ? '' : 'none';
+      imgTargetCountInfo.textContent = formatImageTargetInfo(state.shareMeta.imgScope);
       if (storageAvailable) await dbSet(SHARE_META_KEY, state.shareMeta);
+    });
+    imgTargetDateInput.addEventListener('change', () => {
+      const val = imgTargetDateInput.value.trim();
+      const parsed = parseDateKey(val);
+      if (parsed) {
+        state.selectedDate = val;
+        state.cursorDate = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+        imgTargetCountInfo.textContent = formatImageTargetInfo(state.shareMeta.imgScope);
+      }
     });
     chkHidePrice.addEventListener('change', async () => {
       state.shareMeta.hidePrice = chkHidePrice.checked;
@@ -2553,11 +2569,22 @@
     const base = getFilteredRecords(false);
     if (sc === 'day') {
       const key = state.selectedDate || todayKey;
-      const recs = base
-        .filter(r => r.date === key)
-        .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+      const targetDate = parseDateKey(key) || new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      const y = targetDate.getFullYear();
+      const m = targetDate.getMonth();
+      const mStartKey = formatDateKey(new Date(y, m, 1));
+      const mEndKey = formatDateKey(new Date(y, m + 1, 0));
+      const monthRecords = base
+        .filter(r => r.date >= mStartKey && r.date <= mEndKey)
+        .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
+      const recs = monthRecords.filter(r => r.date === key);
       return {
         scope: 'day',
+        selectedDate: key,
+        targetYear: y,
+        targetMonth: m,
+        monthLabel: `${y}年${m + 1}月`,
+        monthRecords: monthRecords,
         periodLabel: formatDateJP(key),
         fileTag: key.replace(/-/g, ''),
         records: recs
@@ -2587,10 +2614,23 @@
       .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || ''));
     return {
       scope: 'month',
+      targetYear: y,
+      targetMonth: m,
+      monthLabel: `${y}年${m + 1}月`,
+      monthRecords: recs,
       periodLabel: `${y}年${m + 1}月`,
       fileTag: `${y}${pad2(m + 1)}`,
       records: recs
     };
+  }
+
+  function formatImageTargetInfo(scope) {
+    const info = getRecordsForImageScope(scope);
+    const photoCnt = info.records.filter(r => r.imageData).length;
+    if (info.scope === 'day') {
+      return `出力対象：${info.records.length} 件（拡大写真 ${photoCnt} 枚）`;
+    }
+    return `出力対象：${info.records.length} 件`;
   }
 
   function roundRectPath(ctx, x, y, w, h, r) {
@@ -2632,7 +2672,6 @@
       if (lines.length >= maxLines) break;
     }
     if (lines.length > maxLines) lines.length = maxLines;
-    // Add ellipsis if truncated
     const joinedLen = lines.join('').length;
     const rawCompactLen = raw.replace(/\r?\n/g, '').length;
     if (lines.length === maxLines && joinedLen < rawCompactLen) {
@@ -2669,11 +2708,144 @@
     ctx.restore();
   }
 
+  function drawMiniMonthCalendar(ctx, opts) {
+    const { x, y, w, year, month, records, highlightDate, headerTitle, headerRightText, FONT, NUM_FONT } = opts;
+    const first = new Date(year, month, 1);
+    const last = new Date(year, month + 1, 0);
+    const gridStart = getWeekStart(first);
+    const totalDays = Math.ceil(((last - gridStart) / 86400000 + 1) / 7) * 7;
+    const gridRows = Math.max(5, totalDays / 7);
+    const titleBarH = headerTitle ? 48 : 0;
+    const wdBarH = 42;
+    const rowH = 62;
+    const calH = titleBarH + wdBarH + gridRows * rowH;
+
+    roundRectPath(ctx, x, y, w, calH, 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#d5e3d5';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    let innerY = y;
+    if (headerTitle) {
+      ctx.save();
+      roundRectPath(ctx, x + 1, y + 1, w - 2, calH - 2, 15);
+      ctx.clip();
+      ctx.fillStyle = '#eaf6ea';
+      ctx.fillRect(x, y, w, titleBarH);
+      ctx.restore();
+
+      ctx.fillStyle = '#215b23';
+      ctx.font = `bold 21px ${FONT}`;
+      ctx.fillText(headerTitle, x + 20, y + 13);
+
+      if (headerRightText) {
+        ctx.fillStyle = '#3b6a3e';
+        ctx.font = `bold 19px ${NUM_FONT}`;
+        const rw = ctx.measureText(headerRightText).width;
+        ctx.fillText(headerRightText, x + w - 20 - rw, y + 14);
+      }
+      innerY += titleBarH;
+    }
+
+    const wds = state.weekStartsOnMonday
+      ? ['月', '火', '水', '木', '金', '土', '日']
+      : ['日', '月', '火', '水', '木', '金', '土'];
+    const cellW = w / 7;
+
+    ctx.fillStyle = '#f4f9f4';
+    ctx.fillRect(x + 2, innerY + (headerTitle ? 0 : 2), w - 4, wdBarH);
+    wds.forEach((wd, idx) => {
+      ctx.fillStyle = wd === '日' ? '#c0392b' : (wd === '土' ? '#2471a3' : '#4e6152');
+      ctx.font = `bold 19px ${FONT}`;
+      const tw = ctx.measureText(wd).width;
+      ctx.fillText(wd, x + cellW * idx + (cellW - tw) / 2, innerY + 11);
+    });
+
+    const byDate = new Map();
+    for (const r of records) {
+      if (!byDate.has(r.date)) byDate.set(r.date, []);
+      byDate.get(r.date).push(r);
+    }
+
+    const gridTop = innerY + wdBarH;
+    for (let rIdx = 0; rIdx < gridRows; rIdx++) {
+      for (let cIdx = 0; cIdx < 7; cIdx++) {
+        const i = rIdx * 7 + cIdx;
+        const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+        const key = formatDateKey(d);
+        const cx = x + cellW * cIdx;
+        const cy = gridTop + rIdx * rowH;
+        const isSelected = Boolean(highlightDate && key === highlightDate);
+
+        if (isSelected) {
+          ctx.fillStyle = '#e5f5e5';
+          ctx.fillRect(cx + 1, cy + 1, cellW - 2, rowH - 2);
+          ctx.strokeStyle = '#5cb85c';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(cx + 2, cy + 2, cellW - 4, rowH - 4);
+        } else {
+          ctx.strokeStyle = '#edf3ed';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx, cy, cellW, rowH);
+        }
+
+        const isOther = d.getMonth() !== month;
+        const dow = d.getDay();
+        const dStr = String(d.getDate());
+        ctx.font = `bold 20px ${NUM_FONT}`;
+        const dW = ctx.measureText(dStr).width;
+
+        if (isSelected) {
+          ctx.beginPath();
+          ctx.arc(cx + cellW / 2, cy + 19, 16, 0, Math.PI * 2);
+          ctx.fillStyle = '#439b43';
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(dStr, cx + (cellW - dW) / 2, cy + 8);
+        } else {
+          ctx.fillStyle = isOther
+            ? '#b5c2b7'
+            : (dow === 0 ? '#c0392b' : (dow === 6 ? '#2471a3' : '#1c271f'));
+          ctx.fillText(dStr, cx + (cellW - dW) / 2, cy + 8);
+        }
+
+        const items = byDate.get(key) || [];
+        if (items.length > 0) {
+          const shown = items.slice(0, 5);
+          const dotR = 5;
+          const gap = 14;
+          const totalDotsW = (shown.length - 1) * gap;
+          const startDotX = cx + cellW / 2 - totalDotsW / 2;
+          shown.forEach((it, di) => {
+            const col = (CATEGORIES[it.category] || CATEGORIES.other).color;
+            ctx.beginPath();
+            ctx.arc(startDotX + di * gap, cy + 44, dotR, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.fill();
+          });
+        }
+      }
+    }
+
+    return calH;
+  }
+
   async function renderShareCanvas(scopeInfo, opts) {
     const { hidePrice, hideMemo, title } = opts;
     const recs = scopeInfo.records;
+    const isDayDetail = scopeInfo.scope === 'day';
     const FONT = '"BIZ UDPGothic", "Hiragino Sans", -apple-system, Arial, sans-serif';
     const NUM_FONT = 'Arial, "BIZ UDPGothic", sans-serif';
+
+    const CAT_PALETTE = {
+      lunch:     { bg: '#e8f5e9', bd: '#81c784', tx: '#1b5e20' },
+      snack:     { bg: '#fff3e0', bd: '#ffb74d', tx: '#e65100' },
+      breakfast: { bg: '#e3f2fd', bd: '#64b5f6', tx: '#0d47a1' },
+      dinner:    { bg: '#f3e5f5', bd: '#ba68c8', tx: '#4a148c' },
+      other:     { bg: '#eceff1', bd: '#90a4ae', tx: '#37474f' }
+    };
 
     // Preload all images in parallel
     const imgMap = new Map();
@@ -2684,68 +2856,107 @@
       }
     }));
 
-    // Choose safe width so total pixels never exceed iOS Safari 16.7M px limit
+    // Choose safe width so total pixels stay safely inside iOS Safari canvas limits
     let W = 1080;
-    if (recs.length > 45) W = 900;
-    const padX = Math.round(W * 0.037); // ~40px
+    if (!isDayDetail && recs.length > 45) W = 900;
+    if (isDayDetail && recs.length > 8) W = 900;
+    const padX = Math.round(W * 0.037);
     const contentW = W - padX * 2;
 
-    // Measure card layouts first
     const measCanvas = document.createElement('canvas');
     const mctx = measCanvas.getContext('2d');
 
+    // Measure card layouts
     const cardLayouts = recs.map(r => {
       const img = imgMap.get(r.id) || null;
-      const cardPad = 22;
-      const photoW = img ? 210 : 0;
-      const photoH = img ? 168 : 0;
-      const textXOffset = img ? (photoW + 20) : 0;
-      const textMaxW = contentW - cardPad * 2 - textXOffset;
+      if (isDayDetail) {
+        // Large hero-photo vertical card for specific date
+        const cardPad = 24;
+        const innerW = contentW - cardPad * 2;
+        let photoW = 0;
+        let photoH = 0;
+        if (img) {
+          photoW = innerW;
+          const naturalRatio = img.height / Math.max(1, img.width);
+          const clampedRatio = Math.min(0.86, Math.max(0.56, naturalRatio));
+          photoH = Math.min(recs.length > 6 ? 560 : 780, Math.round(photoW * clampedRatio));
+        }
 
-      mctx.font = `bold 28px ${FONT}`;
-      const foodLines = wrapCanvasText(mctx, r.foodName, textMaxW, 2);
+        mctx.font = `bold 32px ${FONT}`;
+        const foodLines = wrapCanvasText(mctx, r.foodName, innerW, 2);
 
-      let memoLines = [];
-      if (!hideMemo && r.memo) {
-        mctx.font = `22px ${FONT}`;
-        memoLines = wrapCanvasText(mctx, r.memo, textMaxW - 24, 3);
+        let memoLines = [];
+        if (!hideMemo && r.memo) {
+          mctx.font = `23px ${FONT}`;
+          memoLines = wrapCanvasText(mctx, r.memo, innerW - 28, 5);
+        }
+
+        let bodyH = 0;
+        if (!img) bodyH += 42; // top badge + price row when no photo
+        bodyH += foodLines.length * 42;
+        const hasShopOrStars = Boolean(r.shopName) || Boolean(formatStars(r.rating));
+        if (hasShopOrStars) bodyH += 10 + 30;
+        if (memoLines.length > 0) bodyH += 14 + (memoLines.length * 32 + 20);
+
+        const cardH = cardPad * 2 + (img ? (photoH + 20) : 0) + bodyH;
+        return { rec: r, img, isHero: true, cardPad, photoW, photoH, textMaxW: innerW, foodLines, memoLines, cardH };
+      } else {
+        // Compact horizontal thumbnail card for month/week
+        const cardPad = 22;
+        const photoW = img ? 210 : 0;
+        const photoH = img ? 168 : 0;
+        const textXOffset = img ? (photoW + 20) : 0;
+        const textMaxW = contentW - cardPad * 2 - textXOffset;
+
+        mctx.font = `bold 28px ${FONT}`;
+        const foodLines = wrapCanvasText(mctx, r.foodName, textMaxW, 2);
+
+        let memoLines = [];
+        if (!hideMemo && r.memo) {
+          mctx.font = `22px ${FONT}`;
+          memoLines = wrapCanvasText(mctx, r.memo, textMaxW - 24, 3);
+        }
+
+        let textH = 34;
+        textH += 10 + foodLines.length * 36;
+        const hasShopOrStars = Boolean(r.shopName) || Boolean(formatStars(r.rating));
+        if (hasShopOrStars) textH += 8 + 28;
+        if (memoLines.length > 0) textH += 12 + (memoLines.length * 30 + 18);
+
+        const innerH = Math.max(photoH, textH);
+        const cardH = cardPad * 2 + innerH;
+        return { rec: r, img, isHero: false, cardPad, photoW, photoH, textXOffset, textMaxW, foodLines, memoLines, cardH };
       }
-
-      // Compute text height
-      let textH = 34; // top row (date + cat + optional price)
-      textH += 10 + foodLines.length * 36;
-      const hasShopOrStars = Boolean(r.shopName) || Boolean(formatStars(r.rating));
-      if (hasShopOrStars) textH += 8 + 28;
-      if (memoLines.length > 0) {
-        textH += 12 + (memoLines.length * 30 + 18);
-      }
-
-      const innerH = Math.max(photoH, textH);
-      const cardH = cardPad * 2 + innerH;
-      return { rec: r, img, cardPad, photoW, photoH, textXOffset, textMaxW, foodLines, memoLines, cardH };
     });
 
-    // Optional mini calendar height for month view
+    // Compute mini calendar height (shown for both 'month' and 'day' to provide full overview)
     let calSectionH = 0;
-    let calGridRows = 0;
-    if (scopeInfo.scope === 'month') {
-      const y = state.cursorDate.getFullYear();
-      const m = state.cursorDate.getMonth();
+    const showMiniCal = scopeInfo.scope === 'month' || scopeInfo.scope === 'day';
+    if (showMiniCal) {
+      const y = scopeInfo.targetYear;
+      const m = scopeInfo.targetMonth;
       const first = new Date(y, m, 1);
       const last = new Date(y, m + 1, 0);
       const gridStart = getWeekStart(first);
       const totalDays = Math.ceil(((last - gridStart) / 86400000 + 1) / 7) * 7;
-      calGridRows = Math.max(5, totalDays / 7);
-      calSectionH = 44 + calGridRows * 64 + 18; // weekday bar + rows + bottom gap
+      const gridRows = Math.max(5, totalDays / 7);
+      const titleBarH = isDayDetail ? 48 : 0;
+      calSectionH = titleBarH + 42 + gridRows * 62 + 20;
     }
 
+    // Compute Day Overview List height (inside Summary Box for 'day' mode)
     const headerH = 166;
-    const summaryH = 84;
+    const dayOverviewListH = (isDayDetail && recs.length > 0) ? (38 + recs.length * 36 + 14) : 0;
+    const summaryH = 88 + dayOverviewListH;
+    const detailHeadingH = (isDayDetail && recs.length > 0) ? 44 : 0;
     const cardsTotalH = cardLayouts.length > 0
-      ? cardLayouts.reduce((s, c) => s + c.cardH + 16, 0)
-      : 140;
+      ? cardLayouts.reduce((s, c) => s + c.cardH + 18, 0)
+      : 136;
     const footerH = 66;
-    const totalH = Math.min(15200, headerH + 22 + summaryH + 20 + calSectionH + cardsTotalH + footerH);
+
+    const rawTotalH = headerH + 22 + summaryH + 20 + calSectionH + detailHeadingH + cardsTotalH + footerH;
+    const maxSafeH = Math.min(15200, Math.floor(13500000 / W));
+    const totalH = Math.min(maxSafeH, rawTotalH);
 
     const canvas = document.createElement('canvas');
     canvas.width = W;
@@ -2768,23 +2979,46 @@
     ctx.textBaseline = 'top';
     ctx.fillText(title || 'うまそうカレンダー', padX, 34);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
     ctx.font = `bold 27px ${NUM_FONT}`;
     ctx.fillText(scopeInfo.periodLabel, padX, 92);
 
-    // Subtle right badge in header
-    const badgeLabel = '記録シェア';
-    ctx.font = `bold 21px ${FONT}`;
-    const bW = ctx.measureText(badgeLabel).width + 32;
+    const badgeLabel = isDayDetail ? '1日の概要・拡大写真' : '記録シェア';
+    ctx.font = `bold 20px ${FONT}`;
+    const bW = ctx.measureText(badgeLabel).width + 30;
     roundRectPath(ctx, W - padX - bW, 38, bW, 40, 20);
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(badgeLabel, W - padX - bW + 16, 47);
+    ctx.fillText(badgeLabel, W - padX - bW + 15, 48);
 
     let curY = headerH + 22;
 
-    // Summary Strip
+    // For 'day' mode, put the Monthly Overview Calendar first (selected date highlighted)
+    // followed by the Day Overall Overview Card, then the Enlarged Photo Detail Cards
+    if (isDayDetail && showMiniCal) {
+      const mRecs = scopeInfo.monthRecords || [];
+      const mSum = mRecs.reduce((s, r) => s + (Number(r.price) || 0), 0);
+      const mRight = hidePrice
+        ? `月間 ${mRecs.length.toLocaleString('ja-JP')}件`
+        : `月間 ${mRecs.length.toLocaleString('ja-JP')}件 / ¥${Math.round(mSum).toLocaleString('ja-JP')}`;
+      const drawnCalH = drawMiniMonthCalendar(ctx, {
+        x: padX,
+        y: curY,
+        w: contentW,
+        year: scopeInfo.targetYear,
+        month: scopeInfo.targetMonth,
+        records: mRecs,
+        highlightDate: scopeInfo.selectedDate,
+        headerTitle: `${scopeInfo.monthLabel} 全体の概要`,
+        headerRightText: mRight,
+        FONT,
+        NUM_FONT
+      });
+      curY += drawnCalH + 20;
+    }
+
+    // Summary / Day Overview Card
     roundRectPath(ctx, padX, curY, contentW, summaryH, 16);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
@@ -2796,12 +3030,10 @@
     const pricedCount = recs.filter(r => r.price !== null && r.price !== '' && !Number.isNaN(Number(r.price))).length;
     const avgPrice = pricedCount > 0 ? Math.round(totalPrice / pricedCount) : 0;
 
-    ctx.fillStyle = '#1c271f';
-    ctx.font = `bold 25px ${NUM_FONT}`;
     if (!hidePrice) {
       const colW = contentW / 3;
       const items = [
-        { k: '記録件数', v: `${recs.length.toLocaleString('ja-JP')} 件` },
+        { k: isDayDetail ? 'この日の記録' : '記録件数', v: `${recs.length.toLocaleString('ja-JP')} 件` },
         { k: '合計金額', v: `¥${Math.round(totalPrice).toLocaleString('ja-JP')}` },
         { k: '平均単価', v: `¥${avgPrice.toLocaleString('ja-JP')}` }
       ];
@@ -2809,9 +3041,10 @@
         const cx = padX + colW * idx + 24;
         if (idx > 0) {
           ctx.strokeStyle = '#e5eee5';
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(padX + colW * idx, curY + 16);
-          ctx.lineTo(padX + colW * idx, curY + summaryH - 16);
+          ctx.lineTo(padX + colW * idx, curY + 72);
           ctx.stroke();
         }
         ctx.fillStyle = '#56675a';
@@ -2822,7 +3055,6 @@
         ctx.fillText(it.v, cx, curY + 42);
       });
     } else {
-      // Price hidden: show record count + category breakdown counts
       const catCounts = Object.keys(CATEGORIES)
         .map(k => ({ label: CATEGORIES[k].label, cnt: recs.filter(r => r.category === k).length }))
         .filter(x => x.cnt > 0)
@@ -2830,92 +3062,94 @@
         .join('  /  ');
       ctx.fillStyle = '#1c271f';
       ctx.font = `bold 25px ${NUM_FONT}`;
-      ctx.fillText(`記録件数：${recs.length.toLocaleString('ja-JP')} 件`, padX + 24, curY + 15);
+      ctx.fillText(`${isDayDetail ? 'この日の記録' : '記録件数'}：${recs.length.toLocaleString('ja-JP')} 件`, padX + 24, curY + 15);
       ctx.fillStyle = '#56675a';
       ctx.font = `20px ${FONT}`;
-      ctx.fillText(catCounts || '記録なし', padX + 24, curY + 48);
+      ctx.fillText(catCounts || '記録なし', padX + 24, curY + 50);
+    }
+
+    // Day Menu Overview List (inside the summary card for 'day' mode)
+    if (isDayDetail && recs.length > 0) {
+      let ly = curY + 88;
+      ctx.strokeStyle = '#e5eee5';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(padX + 20, ly);
+      ctx.lineTo(padX + contentW - 20, ly);
+      ctx.stroke();
+
+      ly += 12;
+      ctx.fillStyle = '#4e6152';
+      ctx.font = `bold 18px ${FONT}`;
+      ctx.fillText('この日のメニュー一覧', padX + 24, ly);
+      ly += 28;
+
+      for (const r of recs) {
+        const cat = CATEGORIES[r.category] || CATEGORIES.other;
+        const pal = CAT_PALETTE[r.category] || CAT_PALETTE.other;
+
+        // Category dot + mini pill
+        ctx.font = `bold 16px ${FONT}`;
+        const pillW = ctx.measureText(cat.label).width + 18;
+        roundRectPath(ctx, padX + 24, ly + 2, pillW, 24, 12);
+        ctx.fillStyle = pal.bg;
+        ctx.fill();
+        ctx.strokeStyle = pal.bd;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = pal.tx;
+        ctx.fillText(cat.label, padX + 33, ly + 5);
+
+        let rightEdge = padX + contentW - 24;
+        if (!hidePrice) {
+          const pStr = formatYen(r.price);
+          if (pStr) {
+            ctx.fillStyle = '#1c271f';
+            ctx.font = `bold 20px ${NUM_FONT}`;
+            const pw = ctx.measureText(pStr).width;
+            ctx.fillText(pStr, rightEdge - pw, ly + 3);
+            rightEdge -= (pw + 16);
+          }
+        }
+
+        const textStartX = padX + 24 + pillW + 12;
+        const availW = Math.max(120, rightEdge - textStartX);
+        const lineText = r.shopName ? `${r.foodName}（${r.shopName}）` : r.foodName;
+        ctx.fillStyle = '#1c271f';
+        ctx.font = `bold 20px ${FONT}`;
+        const fitted = wrapCanvasText(ctx, lineText, availW, 1)[0] || '';
+        ctx.fillText(fitted, textStartX, ly + 3);
+
+        ly += 36;
+      }
     }
 
     curY += summaryH + 20;
 
-    // Mini Monthly Calendar Grid (when scope is month)
-    if (scopeInfo.scope === 'month') {
-      const y = state.cursorDate.getFullYear();
-      const m = state.cursorDate.getMonth();
-      const first = new Date(y, m, 1);
-      const gridStart = getWeekStart(first);
-      const calH = 44 + calGridRows * 64;
-
-      roundRectPath(ctx, padX, curY, contentW, calH, 16);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.strokeStyle = '#d5e3d5';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      const wds = state.weekStartsOnMonday
-        ? ['月', '火', '水', '木', '金', '土', '日']
-        : ['日', '月', '火', '水', '木', '金', '土'];
-      const cellW = contentW / 7;
-
-      // Weekday header bar
-      ctx.fillStyle = '#f4f9f4';
-      ctx.fillRect(padX + 2, curY + 2, contentW - 4, 42);
-      wds.forEach((w, idx) => {
-        ctx.fillStyle = w === '日' ? '#c0392b' : (w === '土' ? '#2471a3' : '#4e6152');
-        ctx.font = `bold 20px ${FONT}`;
-        const tw = ctx.measureText(w).width;
-        ctx.fillText(w, padX + cellW * idx + (cellW - tw) / 2, curY + 12);
+    // For 'month' mode, draw the Mini Monthly Calendar below the Summary Strip
+    if (!isDayDetail && showMiniCal) {
+      const drawnCalH = drawMiniMonthCalendar(ctx, {
+        x: padX,
+        y: curY,
+        w: contentW,
+        year: scopeInfo.targetYear,
+        month: scopeInfo.targetMonth,
+        records: recs,
+        highlightDate: null,
+        headerTitle: '',
+        headerRightText: '',
+        FONT,
+        NUM_FONT
       });
+      curY += drawnCalH + 18;
+    }
 
-      const byDate = new Map();
-      for (const r of recs) {
-        if (!byDate.has(r.date)) byDate.set(r.date, []);
-        byDate.get(r.date).push(r);
-      }
-
-      const gridTop = curY + 44;
-      for (let rIdx = 0; rIdx < calGridRows; rIdx++) {
-        for (let cIdx = 0; cIdx < 7; cIdx++) {
-          const i = rIdx * 7 + cIdx;
-          const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
-          const key = formatDateKey(d);
-          const cx = padX + cellW * cIdx;
-          const cy = gridTop + rIdx * 64;
-
-          ctx.strokeStyle = '#edf3ed';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(cx, cy, cellW, 64);
-
-          const isOther = d.getMonth() !== m;
-          const dow = d.getDay();
-          ctx.fillStyle = isOther
-            ? '#b5c2b7'
-            : (dow === 0 ? '#c0392b' : (dow === 6 ? '#2471a3' : '#1c271f'));
-          ctx.font = `bold 20px ${NUM_FONT}`;
-          const dStr = String(d.getDate());
-          const dW = ctx.measureText(dStr).width;
-          ctx.fillText(dStr, cx + (cellW - dW) / 2, cy + 8);
-
-          const items = byDate.get(key) || [];
-          if (items.length > 0) {
-            const shown = items.slice(0, 5);
-            const dotR = 5;
-            const gap = 14;
-            const totalDotsW = (shown.length - 1) * gap;
-            const startDotX = cx + cellW / 2 - totalDotsW / 2;
-            shown.forEach((it, di) => {
-              const col = (CATEGORIES[it.category] || CATEGORIES.other).color;
-              ctx.beginPath();
-              ctx.arc(startDotX + di * gap, cy + 44, dotR, 0, Math.PI * 2);
-              ctx.fillStyle = col;
-              ctx.fill();
-            });
-          }
-        }
-      }
-
-      curY += calH + 18;
+    // Section Heading for Day Enlarged Photos
+    if (isDayDetail && recs.length > 0) {
+      ctx.fillStyle = '#215b23';
+      ctx.font = `bold 23px ${FONT}`;
+      ctx.fillText(`写真・詳細（${recs.length}件）`, padX + 4, curY + 6);
+      curY += detailHeadingH;
     }
 
     // Meal Cards
@@ -2923,22 +3157,19 @@
       roundRectPath(ctx, padX, curY, contentW, 110, 16);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
+      ctx.strokeStyle = '#d8e4d8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
       ctx.fillStyle = '#7f9083';
       ctx.font = `24px ${FONT}`;
       ctx.fillText('この期間の記録はありません。', padX + 30, curY + 42);
       curY += 126;
     } else {
-      const CAT_PALETTE = {
-        lunch:     { bg: '#e8f5e9', bd: '#81c784', tx: '#1b5e20' },
-        snack:     { bg: '#fff3e0', bd: '#ffb74d', tx: '#e65100' },
-        breakfast: { bg: '#e3f2fd', bd: '#64b5f6', tx: '#0d47a1' },
-        dinner:    { bg: '#f3e5f5', bd: '#ba68c8', tx: '#4a148c' },
-        other:     { bg: '#eceff1', bd: '#90a4ae', tx: '#37474f' }
-      };
-
       for (const item of cardLayouts) {
         if (curY + item.cardH > totalH - footerH) break;
-        const { rec, img, cardPad, photoW, photoH, textXOffset, textMaxW, foodLines, memoLines, cardH } = item;
+        const { rec, img, isHero, cardPad, photoW, photoH, textXOffset, textMaxW, foodLines, memoLines, cardH } = item;
+        const catMeta = CATEGORIES[rec.category] || CATEGORIES.other;
+        const pal = CAT_PALETTE[rec.category] || CAT_PALETTE.other;
 
         // Card container
         roundRectPath(ctx, padX, curY, contentW, cardH, 16);
@@ -2948,99 +3179,209 @@
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Photo if available
-        if (img) {
-          drawCoverImage(ctx, img, padX + cardPad, curY + cardPad, photoW, photoH, 12);
-        }
+        if (isHero) {
+          const tx = padX + cardPad;
+          let ty = curY + cardPad;
 
-        const tx = padX + cardPad + textXOffset;
-        let ty = curY + cardPad;
+          if (img) {
+            // Enlarged Full-Width Photo
+            drawCoverImage(ctx, img, tx, ty, photoW, photoH, 14);
 
-        // Top row: Date + Category Tag + Price (if !hidePrice)
-        const catMeta = CATEGORIES[rec.category] || CATEGORIES.other;
-        const pal = CAT_PALETTE[rec.category] || CAT_PALETTE.other;
+            // Subtle border around photo
+            roundRectPath(ctx, tx, ty, photoW, photoH, 14);
+            ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
 
-        ctx.fillStyle = '#56675a';
-        ctx.font = `bold 21px ${NUM_FONT}`;
-        const dateStr = formatShortDateJP(rec.date);
-        ctx.fillText(dateStr, tx, ty + 4);
-        const dateW = ctx.measureText(dateStr).width;
+            // Category pill overlaid on top-left of photo
+            ctx.font = `bold 21px ${FONT}`;
+            const tagW = ctx.measureText(catMeta.label).width + 26;
+            roundRectPath(ctx, tx + 16, ty + 16, tagW, 36, 18);
+            ctx.fillStyle = pal.bg;
+            ctx.fill();
+            ctx.strokeStyle = pal.bd;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.fillStyle = pal.tx;
+            ctx.fillText(catMeta.label, tx + 29, ty + 23);
 
-        const tagX = tx + dateW + 12;
-        ctx.font = `bold 19px ${FONT}`;
-        const tagW = ctx.measureText(catMeta.label).width + 22;
-        roundRectPath(ctx, tagX, ty, tagW, 30, 15);
-        ctx.fillStyle = pal.bg;
-        ctx.fill();
-        ctx.strokeStyle = pal.bd;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.fillStyle = pal.tx;
-        ctx.fillText(catMeta.label, tagX + 11, ty + 5);
+            // Price pill overlaid on bottom-right of photo (when !hidePrice)
+            if (!hidePrice) {
+              const pStr = formatYen(rec.price);
+              if (pStr) {
+                ctx.font = `bold 25px ${NUM_FONT}`;
+                const pW = ctx.measureText(pStr).width + 30;
+                roundRectPath(ctx, tx + photoW - pW - 16, ty + photoH - 54, pW, 38, 19);
+                ctx.fillStyle = 'rgba(20, 32, 22, 0.80)';
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(pStr, tx + photoW - pW - 1, ty + photoH - 47);
+              }
+            }
 
-        if (!hidePrice) {
-          const pStr = formatYen(rec.price);
-          if (pStr) {
-            ctx.fillStyle = '#1c271f';
-            ctx.font = `bold 24px ${NUM_FONT}`;
-            const pW = ctx.measureText(pStr).width;
-            ctx.fillText(pStr, tx + textMaxW - pW, ty + 2);
+            ty += photoH + 20;
+          } else {
+            // No photo: show category badge & optional price on top row
+            ctx.font = `bold 20px ${FONT}`;
+            const tagW = ctx.measureText(catMeta.label).width + 24;
+            roundRectPath(ctx, tx, ty, tagW, 32, 16);
+            ctx.fillStyle = pal.bg;
+            ctx.fill();
+            ctx.strokeStyle = pal.bd;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = pal.tx;
+            ctx.fillText(catMeta.label, tx + 12, ty + 5);
+
+            if (!hidePrice) {
+              const pStr = formatYen(rec.price);
+              if (pStr) {
+                ctx.fillStyle = '#1c271f';
+                ctx.font = `bold 26px ${NUM_FONT}`;
+                const pW = ctx.measureText(pStr).width;
+                ctx.fillText(pStr, tx + textMaxW - pW, ty + 2);
+              }
+            }
+            ty += 42;
           }
-        }
 
-        ty += 42;
+          // Food Name (large)
+          ctx.fillStyle = '#1c271f';
+          ctx.font = `bold 32px ${FONT}`;
+          for (const line of foodLines) {
+            ctx.fillText(line, tx, ty);
+            ty += 42;
+          }
 
-        // Food Name
-        ctx.fillStyle = '#1c271f';
-        ctx.font = `bold 28px ${FONT}`;
-        for (const line of foodLines) {
-          ctx.fillText(line, tx, ty);
-          ty += 36;
-        }
+          // Shop & Stars
+          const starsStr = formatStars(rec.rating);
+          if (rec.shopName || starsStr) {
+            ty += 6;
+            let shopDrawnW = 0;
+            if (rec.shopName) {
+              ctx.fillStyle = '#4e6152';
+              ctx.font = `24px ${FONT}`;
+              const shopLines = wrapCanvasText(ctx, rec.shopName, starsStr ? textMaxW - 160 : textMaxW, 1);
+              if (shopLines[0]) {
+                ctx.fillText(shopLines[0], tx, ty);
+                shopDrawnW = ctx.measureText(shopLines[0]).width + 16;
+              }
+            }
+            if (starsStr) {
+              ctx.fillStyle = '#f39c12';
+              ctx.font = `24px ${FONT}`;
+              ctx.fillText(starsStr, tx + shopDrawnW, ty);
+            }
+            ty += 34;
+          }
 
-        // Shop & Stars
-        const starsStr = formatStars(rec.rating);
-        if (rec.shopName || starsStr) {
-          ty += 4;
-          let shopDrawnW = 0;
-          if (rec.shopName) {
-            ctx.fillStyle = '#4e6152';
-            ctx.font = `22px ${FONT}`;
-            const shopLines = wrapCanvasText(ctx, rec.shopName, starsStr ? textMaxW - 140 : textMaxW, 1);
-            if (shopLines[0]) {
-              ctx.fillText(shopLines[0], tx, ty);
-              shopDrawnW = ctx.measureText(shopLines[0]).width + 14;
+          // Memo box
+          if (!hideMemo && memoLines.length > 0) {
+            ty += 10;
+            const mBoxH = memoLines.length * 32 + 20;
+            roundRectPath(ctx, tx, ty, textMaxW, mBoxH, 12);
+            ctx.fillStyle = '#f6faf6';
+            ctx.fill();
+            ctx.strokeStyle = '#e0ebe0';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.fillStyle = '#2d3b30';
+            ctx.font = `23px ${FONT}`;
+            let my = ty + 10;
+            for (const ml of memoLines) {
+              ctx.fillText(ml, tx + 14, my);
+              my += 32;
             }
           }
-          if (starsStr) {
-            ctx.fillStyle = '#f39c12';
-            ctx.font = `22px ${FONT}`;
-            ctx.fillText(starsStr, tx + shopDrawnW, ty);
+        } else {
+          // Standard Compact Horizontal Card (Month / Week)
+          if (img) {
+            drawCoverImage(ctx, img, padX + cardPad, curY + cardPad, photoW, photoH, 12);
           }
-          ty += 30;
-        }
 
-        // Memo box (only when !hideMemo && memoLines.length > 0)
-        if (!hideMemo && memoLines.length > 0) {
-          ty += 8;
-          const mBoxH = memoLines.length * 30 + 16;
-          roundRectPath(ctx, tx, ty, textMaxW, mBoxH, 10);
-          ctx.fillStyle = '#f6faf6';
+          const tx = padX + cardPad + textXOffset;
+          let ty = curY + cardPad;
+
+          ctx.fillStyle = '#56675a';
+          ctx.font = `bold 21px ${NUM_FONT}`;
+          const dateStr = formatShortDateJP(rec.date);
+          ctx.fillText(dateStr, tx, ty + 4);
+          const dateW = ctx.measureText(dateStr).width;
+
+          const tagX = tx + dateW + 12;
+          ctx.font = `bold 19px ${FONT}`;
+          const tagW = ctx.measureText(catMeta.label).width + 22;
+          roundRectPath(ctx, tagX, ty, tagW, 30, 15);
+          ctx.fillStyle = pal.bg;
           ctx.fill();
-          ctx.strokeStyle = '#e0ebe0';
+          ctx.strokeStyle = pal.bd;
           ctx.lineWidth = 1.5;
           ctx.stroke();
+          ctx.fillStyle = pal.tx;
+          ctx.fillText(catMeta.label, tagX + 11, ty + 5);
 
-          ctx.fillStyle = '#2d3b30';
-          ctx.font = `22px ${FONT}`;
-          let my = ty + 8;
-          for (const ml of memoLines) {
-            ctx.fillText(ml, tx + 12, my);
-            my += 30;
+          if (!hidePrice) {
+            const pStr = formatYen(rec.price);
+            if (pStr) {
+              ctx.fillStyle = '#1c271f';
+              ctx.font = `bold 24px ${NUM_FONT}`;
+              const pW = ctx.measureText(pStr).width;
+              ctx.fillText(pStr, tx + textMaxW - pW, ty + 2);
+            }
+          }
+
+          ty += 42;
+
+          ctx.fillStyle = '#1c271f';
+          ctx.font = `bold 28px ${FONT}`;
+          for (const line of foodLines) {
+            ctx.fillText(line, tx, ty);
+            ty += 36;
+          }
+
+          const starsStr = formatStars(rec.rating);
+          if (rec.shopName || starsStr) {
+            ty += 4;
+            let shopDrawnW = 0;
+            if (rec.shopName) {
+              ctx.fillStyle = '#4e6152';
+              ctx.font = `22px ${FONT}`;
+              const shopLines = wrapCanvasText(ctx, rec.shopName, starsStr ? textMaxW - 140 : textMaxW, 1);
+              if (shopLines[0]) {
+                ctx.fillText(shopLines[0], tx, ty);
+                shopDrawnW = ctx.measureText(shopLines[0]).width + 14;
+              }
+            }
+            if (starsStr) {
+              ctx.fillStyle = '#f39c12';
+              ctx.font = `22px ${FONT}`;
+              ctx.fillText(starsStr, tx + shopDrawnW, ty);
+            }
+            ty += 30;
+          }
+
+          if (!hideMemo && memoLines.length > 0) {
+            ty += 8;
+            const mBoxH = memoLines.length * 30 + 16;
+            roundRectPath(ctx, tx, ty, textMaxW, mBoxH, 10);
+            ctx.fillStyle = '#f6faf6';
+            ctx.fill();
+            ctx.strokeStyle = '#e0ebe0';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.fillStyle = '#2d3b30';
+            ctx.font = `22px ${FONT}`;
+            let my = ty + 8;
+            for (const ml of memoLines) {
+              ctx.fillText(ml, tx + 12, my);
+              my += 30;
+            }
           }
         }
 
-        curY += cardH + 16;
+        curY += cardH + 18;
       }
     }
 
@@ -3126,7 +3467,6 @@
     state.lastShareImageName = fileName;
     state.lastShareImageUrl = objUrl;
 
-    // Populate Preview Sheet
     const flags = [];
     if (opts.hidePrice) flags.push('金額非表示');
     if (opts.hideMemo) flags.push('メモ非表示');
@@ -3142,7 +3482,6 @@
     bd.classList.add('open');
     bd.setAttribute('aria-hidden', 'false');
 
-    // Immediately invoke iOS Share Sheet (LINE) while user activation is active
     await triggerNativeImageShare();
   }
 
