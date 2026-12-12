@@ -2,8 +2,11 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>うまそうカレンダー かんたん説明書（Windowsパソコン版）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#5cb85c">
+<title>うまそうカレンダー かんたん説明書（iPhone・スマホ版）</title>
 <style>
   :root {
     --bg: #f3f8f3;
@@ -24,6 +27,10 @@
     --safe-tx: #184a7a;
     --radius: 16px;
     --shadow: 0 3px 12px rgba(25, 55, 30, 0.07);
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
   }
 
   * { box-sizing: border-box; }
@@ -33,16 +40,47 @@
     padding: 0;
     background: var(--bg);
     color: var(--text);
-    font-family: "BIZ UDPGothic", "BIZ UDPゴシック", Arial, "Meiryo", sans-serif;
-    font-size: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Yu Gothic", sans-serif;
+    font-size: 15.5px;
     line-height: 1.7;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: hidden;
   }
 
   .wrap {
-    max-width: 760px;
+    max-width: 720px;
     margin: 0 auto;
-    padding: 22px 16px 48px;
+    padding:
+      calc(16px + var(--safe-top))
+      calc(14px + var(--safe-right))
+      calc(42px + var(--safe-bottom))
+      calc(14px + var(--safe-left));
+  }
+
+  /* Top Back Bar */
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--accent-dark);
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 1px 4px rgba(25, 55, 30, 0.06);
+  }
+  .back-link:active {
+    background: var(--accent-soft);
   }
 
   /* Hero */
@@ -50,24 +88,24 @@
     background: linear-gradient(135deg, #64c464, #449d44);
     color: #fff;
     border-radius: 20px;
-    padding: 26px 22px;
+    padding: 24px 18px;
     text-align: center;
     box-shadow: 0 6px 18px rgba(68, 157, 68, 0.25);
-    margin-bottom: 18px;
+    margin-bottom: 16px;
   }
   .hero-badge {
     display: inline-block;
     background: rgba(255, 255, 255, 0.22);
     border: 1px solid rgba(255, 255, 255, 0.4);
     border-radius: 999px;
-    padding: 3px 14px;
-    font-size: 13px;
+    padding: 3px 13px;
+    font-size: 12.5px;
     font-weight: 700;
     margin-bottom: 10px;
   }
   .hero-icon {
-    width: 56px;
-    height: 56px;
+    width: 54px;
+    height: 54px;
     margin: 0 auto 10px;
     border-radius: 15px;
     background: rgba(255, 255, 255, 0.2);
@@ -77,12 +115,12 @@
   }
   .hero h1 {
     margin: 0 0 8px;
-    font-size: 24px;
+    font-size: 22px;
     line-height: 1.35;
   }
   .hero p {
     margin: 0;
-    font-size: 15px;
+    font-size: 14.5px;
     opacity: 0.96;
   }
 
@@ -91,18 +129,23 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 20px 20px 22px;
-    margin-bottom: 16px;
+    padding: 18px 16px 20px;
+    margin-bottom: 15px;
     box-shadow: var(--shadow);
   }
+  .card.highlight {
+    border-color: var(--accent-border);
+    background: linear-gradient(180deg, #ffffff 0%, #f5fbf5 100%);
+  }
   .card-title {
-    margin: 0 0 14px;
-    font-size: 18.5px;
+    margin: 0 0 13px;
+    font-size: 17.5px;
     font-weight: 700;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     color: var(--accent-dark);
+    line-height: 1.35;
   }
   .title-icon {
     width: 34px;
@@ -124,6 +167,13 @@
     stroke-width: 2.2;
     stroke-linecap: round;
     stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+
+  .card-lead {
+    margin: 0 0 12px;
+    font-size: 14px;
+    color: var(--text-sub);
   }
 
   /* Steps */
@@ -138,35 +188,67 @@
   .steps li {
     display: flex;
     align-items: flex-start;
-    gap: 12px;
+    gap: 11px;
     background: var(--surface-sub);
     border: 1px solid #e5efe5;
     border-radius: 12px;
-    padding: 12px 14px;
+    padding: 12px 13px;
   }
   .step-num {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     background: var(--accent);
     color: #fff;
-    font-family: Arial, sans-serif;
+    font-family: -apple-system, Arial, sans-serif;
     font-weight: 700;
-    font-size: 15px;
+    font-size: 14px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
     margin-top: 2px;
   }
+  .step-text {
+    min-width: 0;
+    flex: 1;
+  }
   .step-text strong {
     display: block;
-    font-size: 15.5px;
-    margin-bottom: 2px;
+    font-size: 15px;
+    margin-bottom: 3px;
+    line-height: 1.45;
   }
-  .step-text span {
-    font-size: 14px;
+  .step-text span,
+  .step-text .step-desc {
+    display: block;
+    font-size: 13.8px;
     color: var(--text-sub);
+    line-height: 1.6;
+  }
+
+  /* Subhead inside card */
+  .sub-title {
+    margin: 15px 0 8px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .sub-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   /* Pill highlight */
@@ -176,23 +258,28 @@
     border: 1px solid var(--accent-border);
     color: #1f5c21;
     font-weight: 700;
-    font-size: 13.5px;
-    padding: 1px 8px;
-    border-radius: 6px;
-    margin: 0 2px;
-  }
-  .key-chip {
-    display: inline-block;
-    background: #eef2ee;
-    border: 1px solid #c3d0c3;
-    border-bottom-width: 2px;
-    color: #2b382d;
-    font-family: Arial, "BIZ UDPGothic", sans-serif;
-    font-weight: 700;
     font-size: 13px;
     padding: 1px 7px;
-    border-radius: 5px;
+    border-radius: 6px;
     margin: 0 2px;
+    white-space: nowrap;
+  }
+  .shop-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .shop-chip {
+    display: inline-block;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
   }
 
   /* Feature Grid */
@@ -205,11 +292,11 @@
     background: var(--surface-sub);
     border: 1px solid #e3eee3;
     border-radius: 12px;
-    padding: 13px 14px;
+    padding: 12px 13px;
   }
   .mini-box strong {
     display: block;
-    font-size: 15px;
+    font-size: 14.5px;
     color: var(--text);
     margin-bottom: 4px;
   }
@@ -220,22 +307,50 @@
     line-height: 1.55;
   }
 
+  /* Scope list for LINE share */
+  .scope-list {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .scope-list li {
+    background: #ffffff;
+    border: 1px solid #dcebdc;
+    border-radius: 9px;
+    padding: 8px 11px;
+    font-size: 13.5px;
+    color: var(--text-sub);
+    line-height: 1.55;
+  }
+  .scope-list li b {
+    color: var(--text);
+  }
+
   /* Callout Boxes */
   .notice {
     border-radius: 12px;
-    padding: 12px 14px;
-    font-size: 14px;
+    padding: 12px 13px;
+    font-size: 13.8px;
     margin-top: 12px;
+    line-height: 1.6;
   }
   .notice.warn {
     background: var(--warn-bg);
     border: 1px solid var(--warn-bd);
     color: var(--warn-tx);
   }
+  .notice.tip {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: #1f5522;
+  }
   .notice strong {
     display: block;
     margin-bottom: 3px;
-    font-size: 14.5px;
+    font-size: 14.2px;
   }
 
   /* Safety List */
@@ -251,222 +366,393 @@
     background: #f8fbff;
     border: 1px solid #d5e6f8;
     border-radius: 12px;
-    padding: 12px 14px;
+    padding: 12px 13px;
   }
   .rule-head {
     display: flex;
-    align-items: center;
-    gap: 7px;
+    align-items: flex-start;
+    gap: 8px;
     font-weight: 700;
-    font-size: 15px;
+    font-size: 14.8px;
     color: #164875;
-    margin-bottom: 4px;
+    margin-bottom: 5px;
+    line-height: 1.45;
+  }
+  .rule-title {
+    min-width: 0;
+    flex: 1;
   }
   .rule-body {
-    font-size: 14px;
+    font-size: 13.8px;
     color: #364e66;
     margin: 0;
+    line-height: 1.6;
   }
 
+  .tag-ok,
+  .tag-care {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    padding: 4px 10px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    word-break: keep-all;
+    margin-top: 1px;
+  }
   .tag-ok {
     background: #dff3df;
     color: #1d6320;
-    font-size: 12px;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 999px;
   }
   .tag-care {
     background: #ffe9c7;
     color: #965200;
-    font-size: 12px;
+  }
+
+  .bottom-cta {
+    text-align: center;
+    margin-top: 18px;
+  }
+  .bottom-cta a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 12px 24px;
+    border-radius: 12px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 15px;
     font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 999px;
+    text-decoration: none;
+    box-shadow: 0 4px 12px rgba(68, 157, 68, 0.28);
+  }
+  .bottom-cta a:active {
+    background: var(--accent-dark);
   }
 
   footer {
     text-align: center;
     font-size: 12.5px;
     color: #6b7d6f;
-    margin-top: 10px;
+    margin-top: 18px;
   }
 
   @media (max-width: 560px) {
     .mini-grid { grid-template-columns: 1fr; }
-    .hero h1 { font-size: 21px; }
+    .hero h1 { font-size: 20px; }
+    .card-title { font-size: 16.8px; }
   }
 </style>
 </head>
 <body>
 <div class="wrap">
 
+  <div class="top-bar">
+    <a class="back-link" href="./index.html">
+      <svg class="ico" style="width:16px;height:16px;" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+      アプリに戻る
+    </a>
+  </div>
+
   <header class="hero">
-    <div class="hero-badge">Windowsパソコン版 かんたんガイド</div>
+    <div class="hero-badge">iPhone・スマホ版 かんたんガイド</div>
     <div class="hero-icon" aria-hidden="true">
       <svg class="ico" style="width:28px;height:28px;" viewBox="0 0 24 24">
         <path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M16 3v18M16 3c3 0 4 2.5 4 6s-1 5-4 5"/>
       </svg>
     </div>
     <h1>うまそうカレンダー つかいかた</h1>
-    <p>おいしかった ランチや おやつを、しゃしんといっしょに パソコンのカレンダーへ のこせる アプリだよ！</p>
+    <p>おいしかったランチやおやつを、写真といっしょに iPhone のカレンダーへかんたんに記録・LINE共有できるアプリです。</p>
   </header>
 
-  <!-- 1. はじめかた -->
+  <!-- 1. はじめかた（ホーム画面に追加） -->
   <section class="card">
     <h2 class="card-title">
       <span class="title-icon">
-        <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <svg class="ico" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
       </span>
-      1. アプリの ひらきかた
+      1. ホーム画面に追加して使おう（iPhone Safari）
     </h2>
+    <p class="card-lead">Safari で開いたままでも使えますが、ホーム画面に追加すると普通のアプリのように全画面でサッと開けて便利です。</p>
     <ol class="steps">
       <li>
         <span class="step-num">1</span>
         <div class="step-text">
-          <strong>HTMLファイルを ダブルクリック！</strong>
-          <span><strong>umasou_calendar_pc.html</strong> をダブルクリックすると、Edge（エッジ）や Chrome（クローム）で すぐひらくよ。</span>
+          <strong>iPhone の Safari で「うまそうカレンダー」を開く</strong>
+          <span>通常のブラウザモードで開いてください（プライベートブラウズだと記録が自動保存されません）。</span>
         </div>
       </li>
       <li>
         <span class="step-num">2</span>
         <div class="step-text">
-          <strong>つづきから ひらくとき・はじめてのとき</strong>
-          <span>
-            ・はじめてのとき：<span class="btn-chip">新しく記録を始める</span> か <span class="btn-chip">サンプルデータで試す</span> をおそう。<br>
-            ・つづきからひらくとき：しまっておいた <strong>「うまそうファイル.json」</strong> を画面に ドラッグ＆ドロップするか、<span class="btn-chip">開く</span> ボタンから えらんでね。
-          </span>
-        </div>
-      </li>
-    </ol>
-  </section>
-
-  <!-- 2. たべたものをきろくする -->
-  <section class="card">
-    <h2 class="card-title">
-      <span class="title-icon">
-        <svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      </span>
-      2. たべたものを きろくしよう
-    </h2>
-    <ol class="steps">
-      <li>
-        <span class="step-num">1</span>
-        <div class="step-text">
-          <strong>日付をクリック または <span class="btn-chip">記録を追加</span> をクリック</strong>
-          <span>カレンダーの あいている場所をクリックすると、その日の きろく画面が ひらくよ。</span>
-        </div>
-      </li>
-      <li>
-        <span class="step-num">2</span>
-        <div class="step-text">
-          <strong>たべたものと しゃしんを いれる</strong>
-          <span>「ランチ」「おやつ」をえらんで、メニュー・おみせ・おかね・星（★）をいれよう。しゃしんは ドラッグ＆ドロップか <span class="btn-chip">写真を選択</span>、コピーした画像を <span class="key-chip">Ctrl</span>＋<span class="key-chip">V</span> で はりつけることも できるよ！</span>
+          <strong>画面下の「共有」ボタン → <span class="btn-chip">ホーム画面に追加</span></strong>
+          <span>四角から上向きの矢印が出ているアイコンをタップし、メニューから「ホーム画面に追加」→ 右上の「追加」を選びます。</span>
         </div>
       </li>
       <li>
         <span class="step-num">3</span>
         <div class="step-text">
-          <strong><span class="btn-chip">この内容で保存</span> をクリック！</strong>
-          <span>カレンダーに 色のついたカードが ふえるよ。</span>
+          <strong>ホーム画面のアイコンからいつでも起動！</strong>
+          <span>登録した記録は iPhone のブラウザ内へ自動保存されるので、次からはアイコンをタップするだけですぐ続きから使えます。</span>
         </div>
       </li>
     </ol>
-  </section>
-
-  <!-- 3. みかえす・しらべる -->
-  <section class="card">
-    <h2 class="card-title">
-      <span class="title-icon">
-        <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      </span>
-      3. おおきく見る・しらべる
-    </h2>
-    <div class="mini-grid">
-      <div class="mini-box">
-        <strong>マウスをのせると 拡大！</strong>
-        <p>きろくした たべものに マウスカーソルを あわせるだけで、しゃしんや メモが ふわっと おおきく ひらくよ。</p>
-      </div>
-      <div class="mini-box">
-        <strong>おみせを すぐ しらべる</strong>
-        <p>おおきくひらいた カードの <span class="btn-chip">Googleで検索</span> や <span class="btn-chip">マップで探す</span> から、おみせを さがせるよ。</p>
-      </div>
-      <div class="mini-box">
-        <strong>ワンタッチで 表示きりかえ</strong>
-        <p>うえの <span class="btn-chip">月間</span> <span class="btn-chip">週間</span> <span class="btn-chip">一覧・集計</span> ボタンで、見やすい形に すぐかえられるよ。</p>
-      </div>
-      <div class="mini-box">
-        <strong>クリックで 編集・コピー</strong>
-        <p>たべものを クリックすると なおせるよ。おなじメニューを また食べたときは <span class="btn-chip">別日に複製</span> がべんり！</p>
-      </div>
+    <div class="notice tip">
+      <strong>アップデート後に最新版を反映するには</strong>
+      ホーム画面から開いたアプリで最新の変更が見えないときは、アプリを一度完全に終了（画面下から上にスワイプして終了）してから開き直してください。
     </div>
   </section>
 
-  <!-- 4. ほぞん と けしかた -->
+  <!-- 2. 食べたものを記録する -->
   <section class="card">
     <h2 class="card-title">
       <span class="title-icon">
-        <svg class="ico" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        <svg class="ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </span>
-      4. おわるときは かならず「保存」！
+      2. 食べたものを記録しよう
     </h2>
     <ol class="steps">
       <li>
         <span class="step-num">1</span>
         <div class="step-text">
-          <strong><span class="btn-chip">保存</span>（または <span class="key-chip">Ctrl</span>＋<span class="key-chip">S</span>）をおそう</strong>
-          <span>きろくを <strong>「うまそうファイル.json」</strong> として デスクトップなどの 好きなフォルダに ほぞんするよ。うえに「未保存」と でているときは、とじるまえに わすれずに ほぞんしてね。</span>
+          <strong>右上の <span class="btn-chip">＋ 記録</span> をタップ</strong>
+          <span>カレンダーで日付をタップしてから <span class="btn-chip">＋ 記録</span> を押すと、その日付が自動で入った状態で入力画面が開きます。</span>
         </div>
       </li>
       <li>
         <span class="step-num">2</span>
         <div class="step-text">
-          <strong>いらなくなったら ファイルを 消すだけ！</strong>
-          <span><strong>「うまそうファイル.json」</strong> をゴミ箱に 捨てて空にすれば、しゃしんも きろくも ぜんぶ きれいに 消えるよ。ブラウザのなかには なんにも のこらないよ。</span>
+          <strong>メニュー・お店・金額・満足度（★）を入力</strong>
+          <div class="step-desc">
+            区分（ランチ・おやつ・朝食・夕食・その他）と食べたものを入力します。お店はよく行く4店舗からワンタップで選べるほか、下の欄に自由入力もできます。
+            <div class="shop-chips" aria-label="お店プリセットの例">
+              <span class="shop-chip">スタバ</span>
+              <span class="shop-chip">シアトルズベスト</span>
+              <span class="shop-chip">タリーズ</span>
+              <span class="shop-chip">ドトール</span>
+              <span class="shop-chip">＋ 自由入力</span>
+            </div>
+          </div>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">3</span>
+        <div class="step-text">
+          <strong>写真をえらぶ・撮る（自動で軽く圧縮）</strong>
+          <span><span class="btn-chip">写真を選ぶ / 撮る</span> から、カメラ撮影や写真ライブラリの写真をつけられます。写真は自動で <strong>長辺640pxの軽量サイズ</strong> に圧縮して保存するので、スマホの容量を圧迫しにくくなっています。</span>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">4</span>
+        <div class="step-text">
+          <strong><span class="btn-chip">保存する</span> をタップ！</strong>
+          <span>記録が端末内に自動保存され、カレンダーに色分けされたカードが追加されます。</span>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- 3. 4つのタブで見返す・タップで拡大 -->
+  <section class="card">
+    <h2 class="card-title">
+      <span class="title-icon">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      </span>
+      3. 4つのタブで見返す・タップで拡大表示
+    </h2>
+    <p class="card-lead">画面下のメニューから、目的に合わせて4つの画面をワンタップで切り替えられます。</p>
+    <div class="mini-grid">
+      <div class="mini-box">
+        <strong><span class="btn-chip">月間</span> タブ</strong>
+        <p>1か月のカレンダーに記録ドットを表示。日付をタップすると、その日のカード一覧が下に並びます。</p>
+      </div>
+      <div class="mini-box">
+        <strong><span class="btn-chip">週間</span> タブ</strong>
+        <p>1週間分の食事を日ごとにまとめてチェック。その週の件数と合計金額もひと目でわかります。</p>
+      </div>
+      <div class="mini-box">
+        <strong><span class="btn-chip">一覧・集計</span> タブ</strong>
+        <p>期間別または全期間の記録を一覧表示。メニューやお店の名前で検索したり、合計・平均金額を集計できます。</p>
+      </div>
+      <div class="mini-box">
+        <strong><span class="btn-chip">データ管理</span> タブ</strong>
+        <p>保存状態の確認、カレンダーの開始曜日（月曜／日曜始まり）切替、LINE共有画像の作成、バックアップができます。</p>
+      </div>
+    </div>
+
+    <div class="sub-title">
+      <span class="sub-badge">便利</span>
+      カードをタップすると拡大表示！
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="step-num">1</span>
+        <div class="step-text">
+          <strong>写真・メモを大きく確認＆お店を検索</strong>
+          <span>記録カードをタップすると拡大詳細画面が開きます。<span class="btn-chip">Googleで検索</span> や <span class="btn-chip">マップで探す</span>、URLを登録していれば <span class="btn-chip">登録サイトを開く</span> にもすぐアクセスできます。</span>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <div class="step-text">
+          <strong><span class="btn-chip">編集する</span> ・ <span class="btn-chip">別日に複製</span> もかんたん</strong>
+          <span>内容の修正や削除はもちろん、同じメニューをまた食べたときは <span class="btn-chip">別日に複製</span> を使うと写真やお店をそのままコピーして素早く登録できます。</span>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- 4. LINEで送る（画像を作成）・1品シェア -->
+  <section class="card highlight">
+    <h2 class="card-title">
+      <span class="title-icon">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+      </span>
+      4. LINEで送る（画像でシェアしよう）
+    </h2>
+    <p class="card-lead">記録を<strong>編集できない1枚のきれいな画像</strong>にまとめて、家族や友だちへそのまま LINE で送れます。使い方は2通りあります。</p>
+
+    <div class="sub-title">
+      <span class="sub-badge">方法A</span>
+      拡大画面から「1品だけ」サッと共有
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="step-num">1</span>
+        <div class="step-text">
+          <strong>カードをタップ → 画像左下の <span class="btn-chip">共有</span> をタップ</strong>
+          <span>拡大表示した写真エリアの左下にある緑色の <span class="btn-chip">共有</span> ボタンを押すと、その1品だけのシェア画像がすぐに作成されます。</span>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <div class="step-text">
+          <strong>プレビューで確認して <span class="btn-chip">LINE・共有メニューで送る</span></strong>
+          <span>iPhone の共有メニューから <strong>LINE</strong> を選んでそのまま送信できます。画像を長押しして「写真に保存」や <span class="btn-chip">画像を保存</span> も可能です。</span>
+        </div>
+      </li>
+    </ol>
+
+    <div class="sub-title">
+      <span class="sub-badge">方法B</span>
+      「データ管理」タブからまとめて画像を作成
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="step-num">1</span>
+        <div class="step-text">
+          <strong><span class="btn-chip">データ管理</span> →「LINEで送る（画像を作成）」で範囲を選ぶ</strong>
+          <div class="step-desc">
+            送りたい内容に合わせて3つの範囲から選べます。
+            <ul class="scope-list">
+              <li><b>表示中の月</b>：1か月分のミニカレンダー＋記録一覧をまとめて画像化</li>
+              <li><b>表示中の週間</b>：1週間分の記録と集計をスッキリ画像化</li>
+              <li><b>特定の日付（全体概要＋拡大写真）</b>：その月の全体カレンダー概要＋その日のメニュー一覧＋大きく見やすい拡大写真カードを作成</li>
+            </ul>
+          </div>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <div class="step-text">
+          <strong><span class="btn-chip">金額を隠す</span> <span class="btn-chip">メモを隠す</span> スイッチで調整</strong>
+          <span>送る相手に合わせて、金額やメモを隠すスイッチを ON / OFF できます。設定は自動保存され、プレビュー画面のクイック切替とも連動してその場で画像を作り直せます。</span>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">3</span>
+        <div class="step-text">
+          <strong><span class="btn-chip">LINE用に画像を作成して送る</span> をタップ</strong>
+          <span>プレビュー画像を確認したら、共有メニューから LINE を選んで送信しましょう。</span>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- 5. 自動保存・バックアップ・消去 -->
+  <section class="card">
+    <h2 class="card-title">
+      <span class="title-icon">
+        <svg class="ico" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+      </span>
+      5. 自動保存とバックアップ・データの消しかた
+    </h2>
+    <ol class="steps">
+      <li>
+        <span class="step-num">1</span>
+        <div class="step-text">
+          <strong>ふだんは自動で iPhone 内に保存</strong>
+          <span>記録や写真は入力するたびにブラウザ内（IndexedDB）へ自動保存されます。毎回「保存」操作をする必要はありません。</span>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">2</span>
+        <div class="step-text">
+          <strong>機種変更や控えには「JSONバックアップ」</strong>
+          <span><span class="btn-chip">データ管理</span> タブの <span class="btn-chip">JSONファイルとして保存 / 共有</span> で、記録を <strong>「うまそうファイル.json」</strong> として iCloud Drive や「ファイル」アプリへ保存できます。復元したいときは <span class="btn-chip">JSONファイルを読み込む</span> から選ぶだけです（PC版データとも互換があります）。</span>
+        </div>
+      </li>
+      <li>
+        <span class="step-num">3</span>
+        <div class="step-text">
+          <strong>すべて消したいときは「全データを完全に消去する」</strong>
+          <span><span class="btn-chip">データ管理</span> タブの一番下にある <span class="btn-chip">全データを完全に消去する</span> から、ブラウザ内の記録と写真をすべて初期状態へ戻せます。</span>
         </div>
       </li>
     </ol>
     <div class="notice warn">
-      <strong>たいせつな ポイント！</strong>
-      パソコン版は、ブラウザを とじると ほぞんしていない きろくが ぜんぶ 消えるしくみだよ。おわるときは かならず <span class="btn-chip">保存</span> をおしてから とじてね（わすれそうなときは 確認のメッセージが でるよ）。
+      <strong>たいせつなポイント！</strong>
+      Safari の「履歴とWebサイトデータを消去」を行うと、ブラウザ内に自動保存されている記録も消えてしまいます。大切な記録は定期的に <strong>「うまそうファイル.json」</strong> をバックアップしておくと安心です。
     </div>
   </section>
 
-  <!-- 5. あんぜんのやくそく -->
+  <!-- 6. あんぜんのやくそく -->
   <section class="card">
     <h2 class="card-title" style="color:#164875;">
       <span class="title-icon" style="background:#e6f1fc;color:#164875;">
         <svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
       </span>
-      5. あんぜんの やくそく（じょうほうもれに きをつけよう）
+      6. あんぜんのやくそく（プライバシーと注意点）
     </h2>
     <ul class="rule-list">
       <li>
         <div class="rule-head">
           <span class="tag-ok">あんしん</span>
-          かってに ネットへ おくらないよ
+          <span class="rule-title">かってにネットへ送信されません</span>
         </div>
-        <p class="rule-body">ふだんは パソコンの なかだけで うごきます。しゃしんや メモ、おかねの きろくが かってに ほかの人のところへ おくられることは ありません。</p>
+        <p class="rule-body">ふだんは iPhone のなかだけで動作します。写真やメモ、金額の記録が外部サーバーへ勝手に送られることはありません。</p>
       </li>
       <li>
         <div class="rule-head">
           <span class="tag-care">ちゅうい</span>
-          「しらべるボタン」を おしたときだけ ネットにつながるよ
+          <span class="rule-title">検索・マップボタンを押したときだけ外部へ開きます</span>
         </div>
-        <p class="rule-body"><span class="btn-chip">Googleで検索</span> や <span class="btn-chip">マップで探す</span> を おしたときだけ、<strong>「おみせの名前」と「たべものの名前」</strong>を使って ネット検索をひらきます（しゃしんや メモは おくられません）。おうちや 学校の じゅうしょなど、ひみつの ことは 書かないようにしよう。</p>
+        <p class="rule-body"><span class="btn-chip">Googleで検索</span> や <span class="btn-chip">マップで探す</span> をタップしたときだけ、<strong>お店の名前とメニュー名</strong>で検索ページを開きます（写真やメモは送られません）。自宅の住所など個人情報は書かないようにしましょう。</p>
       </li>
       <li>
         <div class="rule-head">
           <span class="tag-care">ちゅうい</span>
-          「うまそうファイル.json」は 自分のフォルダに しまおう
+          <span class="rule-title">LINE共有前とバックアップファイルの管理に気をつけよう</span>
         </div>
-        <p class="rule-body">ほぞんした <strong>「うまそうファイル.json」</strong> には、かぎ（パスワード）がかかっていません。みんなが使う パソコンの デスクトップや 共有フォルダに おきっぱなしにすると、ほかの人にも しゃしんや メモが 見えちゃうよ。自分のフォルダに しまうか、つかいおわったら 消すようにしよう。</p>
+        <p class="rule-body">LINEで画像を送る前は、プレビュー画面で写したくない情報がないか確認し、必要に応じて <span class="btn-chip">金額を隠す</span> <span class="btn-chip">メモを隠す</span> を使ってください。また、<strong>「うまそうファイル.json」</strong> にはパスワードがかかっていないため、共有フォルダ等には置かずご自身の保管場所へ保存してください。</p>
       </li>
     </ul>
   </section>
 
+  <div class="bottom-cta">
+    <a href="./index.html">
+      <svg class="ico" style="width:18px;height:18px;" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+      うまそうカレンダーへ戻る
+    </a>
+  </div>
+
   <footer>
-    うまそうカレンダー（Windowsパソコン版）かんたん説明書
+    うまそうカレンダー（iPhone・スマホ版）かんたん説明書
   </footer>
 
 </div>
